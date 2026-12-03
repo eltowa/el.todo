@@ -1,0 +1,415 @@
+Task 2 staged delta: 98c0c1335778c8753398bb6d4250c942ea040f57 -> d207afde6317a9fb17b98711340868d489ce227f
+ src/Api/Common/Http/EndpointExtensions.cs       | 36 +++++++++++
+ src/Api/Common/Http/IEndpoint.cs                |  6 ++
+ src/Api/Common/Http/ProblemDetailsExtensions.cs | 79 +++++++++++++++++++++++++
+ src/Api/Common/Results/Error.cs                 | 19 ++++++
+ src/Api/Common/Results/Result.cs                | 19 ++++++
+ src/Api/Common/Validation/ValidationFilter.cs   | 52 ++++++++++++++++
+ src/Api/Infrastructure/Security/CurrentUser.cs  | 33 +++++++++++
+ src/Api/Program.cs                              |  8 +++
+ src/Api/Services/ICurrentUser.cs                |  7 +++
+ tests/Unit/Common/ResultTests.cs                | 66 +++++++++++++++++++++
+ 10 files changed, 325 insertions(+)
+diff --git a/src/Api/Common/Http/EndpointExtensions.cs b/src/Api/Common/Http/EndpointExtensions.cs
+new file mode 100644
+index 0000000..598ab63
+--- /dev/null
++++ b/src/Api/Common/Http/EndpointExtensions.cs
+@@ -0,0 +1,36 @@
++using System.Reflection;
++
++namespace Api.Common.Http;
++
++public static class EndpointExtensions
++{
++    public static IServiceCollection AddEndpoints(this IServiceCollection services)
++    {
++        Assembly assembly = typeof(IEndpoint).Assembly;
++
++        IEnumerable<Type> endpointTypes = assembly
++            .GetTypes()
++            .Where(type => type is { IsClass: true, IsAbstract: false }
++                && typeof(IEndpoint).IsAssignableFrom(type));
++
++        foreach (Type endpointType in endpointTypes)
++        {
++            services.AddTransient(typeof(IEndpoint), endpointType);
++        }
++
++        return services;
++    }
++
++    public static IEndpointRouteBuilder MapEndpoints(this IEndpointRouteBuilder app)
++    {
++        IEnumerable<IEndpoint> endpoints = app.ServiceProvider
++            .GetServices<IEndpoint>();
++
++        foreach (IEndpoint endpoint in endpoints)
++        {
++            endpoint.Map(app);
++        }
++
++        return app;
++    }
++}
+diff --git a/src/Api/Common/Http/IEndpoint.cs b/src/Api/Common/Http/IEndpoint.cs
+new file mode 100644
+index 0000000..33d6759
+--- /dev/null
++++ b/src/Api/Common/Http/IEndpoint.cs
+@@ -0,0 +1,6 @@
++namespace Api.Common.Http;
++
++public interface IEndpoint
++{
++    void Map(IEndpointRouteBuilder app);
++}
+diff --git a/src/Api/Common/Http/ProblemDetailsExtensions.cs b/src/Api/Common/Http/ProblemDetailsExtensions.cs
+new file mode 100644
+index 0000000..acf9e15
+--- /dev/null
++++ b/src/Api/Common/Http/ProblemDetailsExtensions.cs
+@@ -0,0 +1,79 @@
++using Api.Common.Results;
++
++using Microsoft.AspNetCore.Http;
++using Microsoft.AspNetCore.Mvc;
++
++namespace Api.Common.Http;
++
++public static class ProblemDetailsExtensions
++{
++    public static int ToStatusCode(this ErrorKind kind) =>
++        kind switch
++        {
++            ErrorKind.Validation => StatusCodes.Status400BadRequest,
++            ErrorKind.Unauthenticated => StatusCodes.Status401Unauthorized,
++            ErrorKind.Forbidden => StatusCodes.Status403Forbidden,
++            ErrorKind.NotFound => StatusCodes.Status404NotFound,
++            ErrorKind.Conflict => StatusCodes.Status409Conflict,
++            ErrorKind.Gone => StatusCodes.Status410Gone,
++            ErrorKind.PayloadTooLarge => StatusCodes.Status413PayloadTooLarge,
++            ErrorKind.Unexpected => StatusCodes.Status500InternalServerError,
++            _ => StatusCodes.Status500InternalServerError
++        };
++
++    public static ProblemDetails ToProblemDetails(this Error error, string correlationId)
++    {
++        var problem = new ProblemDetails
++        {
++            Status = error.Kind.ToStatusCode(),
++            Title = GetTitle(error.Kind),
++            Detail = error.Detail,
++            Type = $"https://httpstatuses.com/{error.Kind.ToStatusCode()}"
++        };
++
++        problem.Extensions["code"] = error.Code;
++        problem.Extensions["correlationId"] = correlationId;
++
++        if (error.FieldErrors is not null)
++        {
++            problem.Extensions["errors"] = error.FieldErrors;
++        }
++
++        return problem;
++    }
++
++    public static ProblemDetails ToProblemDetails(this Error error, HttpContext httpContext) =>
++        error.ToProblemDetails(GetCorrelationId(httpContext));
++
++    private static string GetCorrelationId(HttpContext httpContext)
++    {
++        if (httpContext.Items.TryGetValue("correlationId", out object? item)
++            && item is string correlationId
++            && !string.IsNullOrWhiteSpace(correlationId))
++        {
++            return correlationId;
++        }
++
++        if (httpContext.Request.Headers.TryGetValue("X-Correlation-ID", out var header)
++            && !string.IsNullOrWhiteSpace(header.ToString()))
++        {
++            return header.ToString();
++        }
++
++        return httpContext.TraceIdentifier;
++    }
++
++    private static string GetTitle(ErrorKind kind) =>
++        kind switch
++        {
++            ErrorKind.Validation => "Validation failed",
++            ErrorKind.Unauthenticated => "Authentication required",
++            ErrorKind.Forbidden => "Forbidden",
++            ErrorKind.NotFound => "Not found",
++            ErrorKind.Conflict => "Conflict",
++            ErrorKind.Gone => "Gone",
++            ErrorKind.PayloadTooLarge => "Payload too large",
++            ErrorKind.Unexpected => "Unexpected error",
++            _ => "Unexpected error"
++        };
++}
+diff --git a/src/Api/Common/Results/Error.cs b/src/Api/Common/Results/Error.cs
+new file mode 100644
+index 0000000..3c87aa1
+--- /dev/null
++++ b/src/Api/Common/Results/Error.cs
+@@ -0,0 +1,19 @@
++namespace Api.Common.Results;
++
++public enum ErrorKind
++{
++    Validation,
++    Unauthenticated,
++    Forbidden,
++    NotFound,
++    Conflict,
++    Gone,
++    PayloadTooLarge,
++    Unexpected
++}
++
++public sealed record Error(
++    ErrorKind Kind,
++    string Code,
++    string Detail,
++    IReadOnlyDictionary<string, string[]>? FieldErrors = null);
+diff --git a/src/Api/Common/Results/Result.cs b/src/Api/Common/Results/Result.cs
+new file mode 100644
+index 0000000..2e76ff8
+--- /dev/null
++++ b/src/Api/Common/Results/Result.cs
+@@ -0,0 +1,19 @@
++namespace Api.Common.Results;
++
++public sealed class Result<T>
++{
++    private Result(T? value, Error? error, bool isSuccess)
++    {
++        Value = value;
++        Error = error;
++        IsSuccess = isSuccess;
++    }
++
++    public T? Value { get; }
++    public Error? Error { get; }
++    public bool IsSuccess { get; }
++
++    public static Result<T> Ok(T value) => new(value, null, true);
++
++    public static Result<T> Fail(Error error) => new(default, error, false);
++}
+diff --git a/src/Api/Common/Validation/ValidationFilter.cs b/src/Api/Common/Validation/ValidationFilter.cs
+new file mode 100644
+index 0000000..8b5de37
+--- /dev/null
++++ b/src/Api/Common/Validation/ValidationFilter.cs
+@@ -0,0 +1,52 @@
++using Api.Common.Http;
++using Api.Common.Results;
++
++using FluentValidation;
++using FluentValidation.Results;
++
++namespace Api.Common.Validation;
++
++public sealed class ValidationFilter : IEndpointFilter
++{
++    public async ValueTask<object?> InvokeAsync(
++        EndpointFilterInvocationContext context,
++        EndpointFilterDelegate next)
++    {
++        foreach (object? argument in context.Arguments)
++        {
++            if (argument is null)
++            {
++                continue;
++            }
++
++            Type validatorType = typeof(IValidator<>).MakeGenericType(argument.GetType());
++            if (context.HttpContext.RequestServices.GetService(validatorType) is not IValidator validator)
++            {
++                continue;
++            }
++
++            var validationContext = new ValidationContext<object>(argument);
++            ValidationResult validation = await validator.ValidateAsync(validationContext);
++            if (validation.IsValid)
++            {
++                continue;
++            }
++
++            IReadOnlyDictionary<string, string[]> fieldErrors = validation.Errors
++                .GroupBy(error => error.PropertyName)
++                .ToDictionary(
++                    group => group.Key,
++                    group => group.Select(error => error.ErrorMessage).Distinct().ToArray());
++
++            var error = new Error(
++                ErrorKind.Validation,
++                "validation.failed",
++                "One or more fields are invalid.",
++                fieldErrors);
++
++            return TypedResults.Problem(error.ToProblemDetails(context.HttpContext));
++        }
++
++        return await next(context);
++    }
++}
+diff --git a/src/Api/Infrastructure/Security/CurrentUser.cs b/src/Api/Infrastructure/Security/CurrentUser.cs
+new file mode 100644
+index 0000000..f12c50c
+--- /dev/null
++++ b/src/Api/Infrastructure/Security/CurrentUser.cs
+@@ -0,0 +1,33 @@
++using System.Security.Claims;
++
++using Api.Services;
++
++namespace Api.Infrastructure.Security;
++
++public sealed class CurrentUser : ICurrentUser
++{
++    private readonly IHttpContextAccessor _httpContextAccessor;
++
++    public CurrentUser(IHttpContextAccessor httpContextAccessor)
++    {
++        _httpContextAccessor = httpContextAccessor;
++    }
++
++    public bool IsAuthenticated =>
++        _httpContextAccessor.HttpContext?.User.Identity?.IsAuthenticated == true;
++
++    public Guid? UserId
++    {
++        get
++        {
++            ClaimsPrincipal? principal = _httpContextAccessor.HttpContext?.User;
++            if (principal?.Identity?.IsAuthenticated != true)
++            {
++                return null;
++            }
++
++            string? value = principal.FindFirstValue(ClaimTypes.NameIdentifier);
++            return Guid.TryParse(value, out Guid userId) ? userId : null;
++        }
++    }
++}
+diff --git a/src/Api/Program.cs b/src/Api/Program.cs
+index 4de1052..7cad4e5 100644
+--- a/src/Api/Program.cs
++++ b/src/Api/Program.cs
+@@ -1,19 +1,27 @@
+ using ServiceDefaults;
+ 
++using Api.Common.Http;
++using Api.Infrastructure.Security;
++using Api.Services;
++
+ var builder = WebApplication.CreateBuilder(args);
+ 
+ builder.AddServiceDefaults();
+ builder.Services.AddOpenApi();
+ builder.Services.AddAntiforgery();
++builder.Services.AddHttpContextAccessor();
++builder.Services.AddScoped<ICurrentUser, CurrentUser>();
++builder.Services.AddEndpoints();
+ 
+ var app = builder.Build();
+ 
+ if (app.Environment.IsDevelopment())
+ {
+     app.MapOpenApi();
+ }
+ 
+ app.UseHttpsRedirection();
+ app.MapDefaultEndpoints();
++app.MapEndpoints();
+ 
+ app.Run();
+diff --git a/src/Api/Services/ICurrentUser.cs b/src/Api/Services/ICurrentUser.cs
+new file mode 100644
+index 0000000..2b69b78
+--- /dev/null
++++ b/src/Api/Services/ICurrentUser.cs
+@@ -0,0 +1,7 @@
++namespace Api.Services;
++
++public interface ICurrentUser
++{
++    Guid? UserId { get; }
++    bool IsAuthenticated { get; }
++}
+diff --git a/tests/Unit/Common/ResultTests.cs b/tests/Unit/Common/ResultTests.cs
+new file mode 100644
+index 0000000..3407787
+--- /dev/null
++++ b/tests/Unit/Common/ResultTests.cs
+@@ -0,0 +1,66 @@
++using Api.Common.Http;
++using Api.Common.Results;
++using Microsoft.AspNetCore.Mvc;
++using Xunit;
++
++namespace Unit.Common;
++
++public class ResultTests
++{
++    [Fact]
++    public void Ok_creates_successful_result()
++    {
++        var result = Result<string>.Ok("created");
++
++        Assert.True(result.IsSuccess);
++        Assert.Equal("created", result.Value);
++        Assert.Null(result.Error);
++    }
++
++    [Fact]
++    public void Fail_creates_failed_result()
++    {
++        var error = new Error(ErrorKind.Conflict, "todo.conflict", "The todo could not be updated.");
++
++        var result = Result<string>.Fail(error);
++
++        Assert.False(result.IsSuccess);
++        Assert.Null(result.Value);
++        Assert.Same(error, result.Error);
++    }
++
++    [Theory]
++    [InlineData(ErrorKind.Validation, 400)]
++    [InlineData(ErrorKind.Unauthenticated, 401)]
++    [InlineData(ErrorKind.Forbidden, 403)]
++    [InlineData(ErrorKind.NotFound, 404)]
++    [InlineData(ErrorKind.Conflict, 409)]
++    [InlineData(ErrorKind.Gone, 410)]
++    [InlineData(ErrorKind.PayloadTooLarge, 413)]
++    [InlineData(ErrorKind.Unexpected, 500)]
++    public void Error_kind_maps_to_http_status(ErrorKind kind, int expectedStatus)
++    {
++        Assert.Equal(expectedStatus, kind.ToStatusCode());
++    }
++
++    [Fact]
++    public void Problem_details_include_stable_code_safe_detail_and_correlation_id()
++    {
++        var error = new Error(
++            ErrorKind.Validation,
++            "validation.failed",
++            "One or more fields are invalid.",
++            new Dictionary<string, string[]>
++            {
++                ["title"] = ["Title is required."]
++            });
++
++        ProblemDetails problem = error.ToProblemDetails("correlation-123");
++
++        Assert.Equal(400, problem.Status);
++        Assert.Equal("validation.failed", problem.Extensions["code"]);
++        Assert.Equal("One or more fields are invalid.", problem.Detail);
++        Assert.Equal("correlation-123", problem.Extensions["correlationId"]);
++        Assert.NotNull(problem.Extensions["errors"]);
++    }
++}

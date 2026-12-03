@@ -1,0 +1,548 @@
+Task 3 fix-round 1 staged delta: 0f6cac418fe58c3d29d194d20181b42bdbea6587 -> 92c73b7e34bc41617e5a6fd9dbb558190bfdc408
+ .../Infrastructure/Identity/TodoIdentityUser.cs    | 55 +++++++++++++++----
+ src/Api/Infrastructure/Identity/UserSession.cs     | 58 ++++++++++++++++----
+ .../Configurations/UserSessionConfiguration.cs     |  2 +-
+ ...1201151648_InitialIdentityAndTodos.Designer.cs} | 10 ++--
+ ...s => 20261201151648_InitialIdentityAndTodos.cs} |  5 +-
+ .../Migrations/AppDbContextModelSnapshot.cs        |  8 +--
+ .../Fixtures/PostgresFixtureSmokeTests.cs          | 19 +++++--
+ tests/Unit/Infrastructure/UserSessionModelTests.cs | 62 ++++++++++++++++++++++
+ 8 files changed, 182 insertions(+), 37 deletions(-)
+diff --git a/src/Api/Infrastructure/Identity/TodoIdentityUser.cs b/src/Api/Infrastructure/Identity/TodoIdentityUser.cs
+index 5bc0cd7..b1b024c 100644
+--- a/src/Api/Infrastructure/Identity/TodoIdentityUser.cs
++++ b/src/Api/Infrastructure/Identity/TodoIdentityUser.cs
+@@ -1,18 +1,51 @@
+ using Microsoft.AspNetCore.Identity;
+ 
+ namespace Api.Infrastructure.Identity;
+ 
+ public sealed class TodoIdentityUser : IdentityUser<Guid>
+ {
+-    public string DisplayName { get; set; } = "User";
+-    public string? AvatarUrl { get; set; }
+-    public string TimeZoneId { get; set; } = "UTC";
+-    public string Locale { get; set; } = "en";
+-    public string Status { get; set; } = "Active";
+-    public DateTimeOffset? DisabledAt { get; set; }
+-    public string? DisabledReason { get; set; }
+-    public Guid? DisabledByUserId { get; set; }
+-    public DateTimeOffset? DeletionRequestedAt { get; set; }
+-    public DateTimeOffset CreatedAt { get; set; }
+-    public DateTimeOffset UpdatedAt { get; set; }
++    public string DisplayName { get; private set; } = "User";
++    public string? AvatarUrl { get; private set; }
++    public string TimeZoneId { get; private set; } = "UTC";
++    public string Locale { get; private set; } = "en";
++    public string Status { get; private set; } = "Active";
++    public DateTimeOffset? DisabledAt { get; private set; }
++    public string? DisabledReason { get; private set; }
++    public Guid? DisabledByUserId { get; private set; }
++    public DateTimeOffset? DeletionRequestedAt { get; private set; }
++    public DateTimeOffset CreatedAt { get; private set; }
++    public DateTimeOffset UpdatedAt { get; private set; }
++
++    public static TodoIdentityUser Create(string displayName, DateTimeOffset now) =>
++        new()
++        {
++            DisplayName = displayName,
++            CreatedAt = now,
++            UpdatedAt = now
++        };
++
++    public void UpdateProfile(string displayName, string? avatarUrl, string timeZoneId, string locale, DateTimeOffset now)
++    {
++        DisplayName = displayName;
++        AvatarUrl = avatarUrl;
++        TimeZoneId = timeZoneId;
++        Locale = locale;
++        UpdatedAt = now;
++    }
++
++    public void Disable(string reason, Guid? disabledByUserId, DateTimeOffset now)
++    {
++        Status = "Disabled";
++        DisabledAt = now;
++        DisabledReason = reason;
++        DisabledByUserId = disabledByUserId;
++        UpdatedAt = now;
++    }
++
++    public void RequestDeletion(DateTimeOffset now)
++    {
++        Status = "PendingDeletion";
++        DeletionRequestedAt = now;
++        UpdatedAt = now;
++    }
+ }
+diff --git a/src/Api/Infrastructure/Identity/UserSession.cs b/src/Api/Infrastructure/Identity/UserSession.cs
+index 215ad6a..bbee261 100644
+--- a/src/Api/Infrastructure/Identity/UserSession.cs
++++ b/src/Api/Infrastructure/Identity/UserSession.cs
+@@ -1,16 +1,52 @@
++using System.Net;
++
+ namespace Api.Infrastructure.Identity;
+ 
+ public sealed class UserSession
+ {
+-    public Guid Id { get; set; }
+-    public Guid UserId { get; set; }
+-    public TodoIdentityUser User { get; set; } = default!;
+-    public DateTimeOffset CreatedAt { get; set; }
+-    public DateTimeOffset LastSeenAt { get; set; }
+-    public DateTimeOffset ExpiresAt { get; set; }
+-    public DateTimeOffset? RevokedAt { get; set; }
+-    public string? RevokedReason { get; set; }
+-    public string? IpAddress { get; set; }
+-    public string? UserAgent { get; set; }
+-    public bool IsPersistent { get; set; }
++    private UserSession() { }
++
++    public Guid Id { get; private set; }
++    public Guid UserId { get; private set; }
++    public TodoIdentityUser User { get; private set; } = default!;
++    public DateTimeOffset CreatedAt { get; private set; }
++    public DateTimeOffset LastSeenAt { get; private set; }
++    public DateTimeOffset ExpiresAt { get; private set; }
++    public DateTimeOffset? RevokedAt { get; private set; }
++    public string? RevokedReason { get; private set; }
++    public IPAddress? IpAddress { get; private set; }
++    public string? UserAgent { get; private set; }
++    public bool IsPersistent { get; private set; }
++
++    public static UserSession Create(
++        Guid id,
++        Guid userId,
++        DateTimeOffset createdAt,
++        DateTimeOffset expiresAt,
++        IPAddress? ipAddress,
++        string? userAgent,
++        bool isPersistent)
++    {
++        return new UserSession
++        {
++            Id = id,
++            UserId = userId,
++            CreatedAt = createdAt,
++            LastSeenAt = createdAt,
++            ExpiresAt = expiresAt,
++            IpAddress = ipAddress,
++            UserAgent = userAgent,
++            IsPersistent = isPersistent
++        };
++    }
++
++    public void MarkSeen(DateTimeOffset now) => LastSeenAt = now;
++
++    public bool Revoke(string reason, DateTimeOffset now)
++    {
++        if (RevokedAt is not null) return false;
++        RevokedAt = now;
++        RevokedReason = reason;
++        return true;
++    }
+ }
+diff --git a/src/Api/Infrastructure/Persistence/Configurations/UserSessionConfiguration.cs b/src/Api/Infrastructure/Persistence/Configurations/UserSessionConfiguration.cs
+index b7e3391..bd68d3e 100644
+--- a/src/Api/Infrastructure/Persistence/Configurations/UserSessionConfiguration.cs
++++ b/src/Api/Infrastructure/Persistence/Configurations/UserSessionConfiguration.cs
+@@ -1,19 +1,19 @@
+ using Api.Infrastructure.Identity;
+ using Microsoft.EntityFrameworkCore;
+ using Microsoft.EntityFrameworkCore.Metadata.Builders;
+ 
+ namespace Api.Infrastructure.Persistence.Configurations;
+ 
+ public sealed class UserSessionConfiguration : IEntityTypeConfiguration<UserSession>
+ {
+     public void Configure(EntityTypeBuilder<UserSession> builder)
+     {
+         builder.ToTable("user_sessions", "app");
+         builder.HasKey(x => x.Id);
+         builder.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+         builder.HasIndex(x => x.UserId).HasDatabaseName("ix_user_sessions_active")
+             .HasFilter("revoked_at IS NULL");
+-        builder.Property(x => x.IpAddress).HasMaxLength(64);
++        builder.Property(x => x.IpAddress).HasColumnType("inet");
+         builder.Property(x => x.UserAgent).HasMaxLength(400);
+     }
+ }
+diff --git a/src/Api/Infrastructure/Persistence/Migrations/20261201151220_InitialIdentityAndTodos.Designer.cs b/src/Api/Infrastructure/Persistence/Migrations/20261201151648_InitialIdentityAndTodos.Designer.cs
+similarity index 98%
+rename from src/Api/Infrastructure/Persistence/Migrations/20261201151220_InitialIdentityAndTodos.Designer.cs
+rename to src/Api/Infrastructure/Persistence/Migrations/20261201151648_InitialIdentityAndTodos.Designer.cs
+index d7c595a..2bcc7ad 100644
+--- a/src/Api/Infrastructure/Persistence/Migrations/20261201151220_InitialIdentityAndTodos.Designer.cs
++++ b/src/Api/Infrastructure/Persistence/Migrations/20261201151648_InitialIdentityAndTodos.Designer.cs
+@@ -1,36 +1,37 @@
+ // <auto-generated />
+ using System;
++using System.Net;
+ using Api.Infrastructure.Persistence;
+ using Microsoft.EntityFrameworkCore;
+ using Microsoft.EntityFrameworkCore.Infrastructure;
+ using Microsoft.EntityFrameworkCore.Migrations;
+ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
+ 
+ #nullable disable
+ 
+ namespace Api.Infrastructure.Persistence.Migrations;
+ 
+ [DbContext(typeof(AppDbContext))]
+-[Migration("20261201151220_InitialIdentityAndTodos")]
+-partial class _20261201151220_InitialIdentityAndTodos
++[Migration("20261201151648_InitialIdentityAndTodos")]
++partial class _20261201151648_InitialIdentityAndTodos
+ {
+     /// <inheritdoc />
+     protected override void BuildTargetModel(ModelBuilder modelBuilder)
+     {
+ #pragma warning disable 612, 618
+         modelBuilder
+             .HasDefaultSchema("app")
+             .HasAnnotation("ProductVersion", "11.0.0")
+             .HasAnnotation("Relational:MaxIdentifierLength", 63);
+ 
+         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+ 
+         modelBuilder.Entity("Api.Domain.Todos.TodoItem", b =>
+             {
+                 b.Property<Guid>("Id")
+                     .ValueGeneratedOnAdd()
+                     .HasColumnType("uuid")
+                     .HasColumnName("id");
+ 
+                 b.Property<DateTimeOffset?>("ArchivedAt")
+@@ -274,43 +275,42 @@ partial class _20261201151220_InitialIdentityAndTodos
+                     .HasDatabaseName("UserNameIndex");
+ 
+                 b.ToTable("asp_net_users", "app");
+             });
+ 
+         modelBuilder.Entity("Api.Infrastructure.Identity.UserSession", b =>
+             {
+                 b.Property<Guid>("Id")
+                     .ValueGeneratedOnAdd()
+                     .HasColumnType("uuid")
+                     .HasColumnName("id");
+ 
+                 b.Property<DateTimeOffset>("CreatedAt")
+                     .HasColumnType("timestamp with time zone")
+                     .HasColumnName("created_at");
+ 
+                 b.Property<DateTimeOffset>("ExpiresAt")
+                     .HasColumnType("timestamp with time zone")
+                     .HasColumnName("expires_at");
+ 
+-                b.Property<string>("IpAddress")
+-                    .HasMaxLength(64)
+-                    .HasColumnType("character varying(64)")
++                b.Property<IPAddress>("IpAddress")
++                    .HasColumnType("inet")
+                     .HasColumnName("ip_address");
+ 
+                 b.Property<bool>("IsPersistent")
+                     .HasColumnType("boolean")
+                     .HasColumnName("is_persistent");
+ 
+                 b.Property<DateTimeOffset>("LastSeenAt")
+                     .HasColumnType("timestamp with time zone")
+                     .HasColumnName("last_seen_at");
+ 
+                 b.Property<DateTimeOffset?>("RevokedAt")
+                     .HasColumnType("timestamp with time zone")
+                     .HasColumnName("revoked_at");
+ 
+                 b.Property<string>("RevokedReason")
+                     .HasColumnType("text")
+                     .HasColumnName("revoked_reason");
+ 
+                 b.Property<string>("UserAgent")
+                     .HasMaxLength(400)
+diff --git a/src/Api/Infrastructure/Persistence/Migrations/20261201151220_InitialIdentityAndTodos.cs b/src/Api/Infrastructure/Persistence/Migrations/20261201151648_InitialIdentityAndTodos.cs
+similarity index 99%
+rename from src/Api/Infrastructure/Persistence/Migrations/20261201151220_InitialIdentityAndTodos.cs
+rename to src/Api/Infrastructure/Persistence/Migrations/20261201151648_InitialIdentityAndTodos.cs
+index ea3ec12..2f88e8d 100644
+--- a/src/Api/Infrastructure/Persistence/Migrations/20261201151220_InitialIdentityAndTodos.cs
++++ b/src/Api/Infrastructure/Persistence/Migrations/20261201151648_InitialIdentityAndTodos.cs
+@@ -1,30 +1,31 @@
+ using System;
++using System.Net;
+ using Microsoft.EntityFrameworkCore.Migrations;
+ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
+ 
+ #nullable disable
+ 
+ namespace Api.Infrastructure.Persistence.Migrations;
+ 
+ /// <inheritdoc />
+-public partial class _20261201151220_InitialIdentityAndTodos : Migration
++public partial class _20261201151648_InitialIdentityAndTodos : Migration
+ {
+     /// <inheritdoc />
+     protected override void Up(MigrationBuilder migrationBuilder)
+     {
+         migrationBuilder.EnsureSchema(
+             name: "app");
+ 
+         migrationBuilder.CreateTable(
+             name: "asp_net_roles",
+             schema: "app",
+             columns: table => new
+             {
+                 id = table.Column<Guid>(type: "uuid", nullable: false),
+                 name = table.Column<string>(type: "character varying(256)", maxLength: 256, nullable: true),
+                 normalized_name = table.Column<string>(type: "character varying(256)", maxLength: 256, nullable: true),
+                 concurrency_stamp = table.Column<string>(type: "text", nullable: true)
+             },
+             constraints: table =>
+             {
+                 table.PrimaryKey("pk_asp_net_roles", x => x.id);
+@@ -233,41 +234,41 @@ public partial class _20261201151220_InitialIdentityAndTodos : Migration
+                     name: "fk_todo_items_asp_net_users_owner_user_id",
+                     column: x => x.owner_user_id,
+                     principalSchema: "app",
+                     principalTable: "asp_net_users",
+                     principalColumn: "id",
+                     onDelete: ReferentialAction.Restrict);
+             });
+ 
+         migrationBuilder.CreateTable(
+             name: "user_sessions",
+             schema: "app",
+             columns: table => new
+             {
+                 id = table.Column<Guid>(type: "uuid", nullable: false),
+                 user_id = table.Column<Guid>(type: "uuid", nullable: false),
+                 created_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                 last_seen_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                 expires_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                 revoked_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                 revoked_reason = table.Column<string>(type: "text", nullable: true),
+-                ip_address = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: true),
++                ip_address = table.Column<IPAddress>(type: "inet", nullable: true),
+                 user_agent = table.Column<string>(type: "character varying(400)", maxLength: 400, nullable: true),
+                 is_persistent = table.Column<bool>(type: "boolean", nullable: false)
+             },
+             constraints: table =>
+             {
+                 table.PrimaryKey("pk_user_sessions", x => x.id);
+                 table.ForeignKey(
+                     name: "fk_user_sessions_users_user_id",
+                     column: x => x.user_id,
+                     principalSchema: "app",
+                     principalTable: "asp_net_users",
+                     principalColumn: "id",
+                     onDelete: ReferentialAction.Cascade);
+             });
+ 
+         migrationBuilder.CreateIndex(
+             name: "ix_asp_net_role_claims_role_id",
+             schema: "app",
+             table: "asp_net_role_claims",
+             column: "role_id");
+diff --git a/src/Api/Infrastructure/Persistence/Migrations/AppDbContextModelSnapshot.cs b/src/Api/Infrastructure/Persistence/Migrations/AppDbContextModelSnapshot.cs
+index 7000bf4..e6cb66b 100644
+--- a/src/Api/Infrastructure/Persistence/Migrations/AppDbContextModelSnapshot.cs
++++ b/src/Api/Infrastructure/Persistence/Migrations/AppDbContextModelSnapshot.cs
+@@ -1,39 +1,40 @@
+ // <auto-generated />
+ using System;
++using System.Net;
+ using Api.Infrastructure.Persistence;
+ using Microsoft.EntityFrameworkCore;
+ using Microsoft.EntityFrameworkCore.Infrastructure;
+ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
+ 
+ #nullable disable
+ 
+ namespace Api.Infrastructure.Persistence.Migrations;
+ 
+ [DbContext(typeof(AppDbContext))]
+ partial class AppDbContextModelSnapshot : ModelSnapshot
+ {
+     // If you encounter a merge conflict in the line below, it means you need to
+     // discard one of the migration branches and recreate its migrations on top of
+     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
+-    public override string LastMigrationId => "20261201151220_InitialIdentityAndTodos";
++    public override string LastMigrationId => "20261201151648_InitialIdentityAndTodos";
+ 
+     protected override void BuildModel(ModelBuilder modelBuilder)
+     {
+ #pragma warning disable 612, 618
+         modelBuilder
+             .HasDefaultSchema("app")
+             .HasAnnotation("ProductVersion", "11.0.0")
+             .HasAnnotation("Relational:MaxIdentifierLength", 63);
+ 
+         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+ 
+         modelBuilder.Entity("Api.Domain.Todos.TodoItem", b =>
+             {
+                 b.Property<Guid>("Id")
+                     .ValueGeneratedOnAdd()
+                     .HasColumnType("uuid")
+                     .HasColumnName("id");
+ 
+                 b.Property<DateTimeOffset?>("ArchivedAt")
+                     .HasColumnType("timestamp with time zone")
+@@ -276,43 +277,42 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
+                     .HasDatabaseName("UserNameIndex");
+ 
+                 b.ToTable("asp_net_users", "app");
+             });
+ 
+         modelBuilder.Entity("Api.Infrastructure.Identity.UserSession", b =>
+             {
+                 b.Property<Guid>("Id")
+                     .ValueGeneratedOnAdd()
+                     .HasColumnType("uuid")
+                     .HasColumnName("id");
+ 
+                 b.Property<DateTimeOffset>("CreatedAt")
+                     .HasColumnType("timestamp with time zone")
+                     .HasColumnName("created_at");
+ 
+                 b.Property<DateTimeOffset>("ExpiresAt")
+                     .HasColumnType("timestamp with time zone")
+                     .HasColumnName("expires_at");
+ 
+-                b.Property<string>("IpAddress")
+-                    .HasMaxLength(64)
+-                    .HasColumnType("character varying(64)")
++                b.Property<IPAddress>("IpAddress")
++                    .HasColumnType("inet")
+                     .HasColumnName("ip_address");
+ 
+                 b.Property<bool>("IsPersistent")
+                     .HasColumnType("boolean")
+                     .HasColumnName("is_persistent");
+ 
+                 b.Property<DateTimeOffset>("LastSeenAt")
+                     .HasColumnType("timestamp with time zone")
+                     .HasColumnName("last_seen_at");
+ 
+                 b.Property<DateTimeOffset?>("RevokedAt")
+                     .HasColumnType("timestamp with time zone")
+                     .HasColumnName("revoked_at");
+ 
+                 b.Property<string>("RevokedReason")
+                     .HasColumnType("text")
+                     .HasColumnName("revoked_reason");
+ 
+                 b.Property<string>("UserAgent")
+                     .HasMaxLength(400)
+diff --git a/tests/Integration/Fixtures/PostgresFixtureSmokeTests.cs b/tests/Integration/Fixtures/PostgresFixtureSmokeTests.cs
+index b78a33f..79ce6a8 100644
+--- a/tests/Integration/Fixtures/PostgresFixtureSmokeTests.cs
++++ b/tests/Integration/Fixtures/PostgresFixtureSmokeTests.cs
+@@ -1,21 +1,34 @@
+ using Microsoft.EntityFrameworkCore;
+ using Xunit;
+ 
+ namespace Integration.Fixtures;
+ 
+ [Collection("Postgres")]
+ public sealed class PostgresFixtureSmokeTests(PostgresApiFixture fixture)
+ {
+     [Fact]
+     public async Task PostgresFixtureSmoke()
+     {
+         await fixture.ResetAsync(TestContext.Current.CancellationToken);
+         await using var db = fixture.CreateContext();
+ 
+         var cancellationToken = TestContext.Current.CancellationToken;
+         Assert.True(await db.Database.CanConnectAsync(cancellationToken));
+-        var migrations = await db.Database.GetAppliedMigrationsAsync(cancellationToken);
+-        Assert.NotEmpty(migrations);
+-        Assert.Contains("20261201150824_InitialIdentityAndTodos", migrations);
++        var discoveredMigrations = db.Database.GetMigrations();
++        var appliedMigrations = await db.Database.GetAppliedMigrationsAsync(cancellationToken);
++        Assert.NotEmpty(discoveredMigrations);
++        Assert.Equal(discoveredMigrations, appliedMigrations);
++
++        var connection = db.Database.GetDbConnection();
++        await connection.OpenAsync(cancellationToken);
++        await using var command = connection.CreateCommand();
++        command.CommandText = """
++            SELECT udt_name
++            FROM information_schema.columns
++            WHERE table_schema = 'app'
++              AND table_name = 'user_sessions'
++              AND column_name = 'ip_address'
++            """;
++        Assert.Equal("inet", await command.ExecuteScalarAsync(cancellationToken));
+     }
+ }
+diff --git a/tests/Unit/Infrastructure/UserSessionModelTests.cs b/tests/Unit/Infrastructure/UserSessionModelTests.cs
+new file mode 100644
+index 0000000..8ba255f
+--- /dev/null
++++ b/tests/Unit/Infrastructure/UserSessionModelTests.cs
+@@ -0,0 +1,62 @@
++using Api.Infrastructure.Identity;
++using Api.Infrastructure.Persistence;
++using Microsoft.EntityFrameworkCore;
++using Xunit;
++
++namespace Unit.Infrastructure;
++
++public sealed class UserSessionModelTests
++{
++    [Fact]
++    public void IpAddressUsesPostgreSqlInetColumn()
++    {
++        var options = new DbContextOptionsBuilder<AppDbContext>()
++            .UseNpgsql("Host=localhost;Database=todo;Username=postgres;Password=postgres")
++            .UseSnakeCaseNamingConvention()
++            .Options;
++
++        using var db = new AppDbContext(options);
++        var property = db.Model.FindEntityType(typeof(UserSession))!
++            .FindProperty(nameof(UserSession.IpAddress))!;
++
++        Assert.Equal("inet", property.GetColumnType());
++    }
++
++    [Fact]
++    public void PersistenceEntitiesDoNotExposePublicSettersForTheirOwnState()
++    {
++        AssertNoPublicSetters(typeof(TodoIdentityUser),
++            nameof(TodoIdentityUser.DisplayName),
++            nameof(TodoIdentityUser.AvatarUrl),
++            nameof(TodoIdentityUser.TimeZoneId),
++            nameof(TodoIdentityUser.Locale),
++            nameof(TodoIdentityUser.Status),
++            nameof(TodoIdentityUser.DisabledAt),
++            nameof(TodoIdentityUser.DisabledReason),
++            nameof(TodoIdentityUser.DisabledByUserId),
++            nameof(TodoIdentityUser.DeletionRequestedAt),
++            nameof(TodoIdentityUser.CreatedAt),
++            nameof(TodoIdentityUser.UpdatedAt));
++        AssertNoPublicSetters(typeof(UserSession),
++            nameof(UserSession.Id),
++            nameof(UserSession.UserId),
++            nameof(UserSession.User),
++            nameof(UserSession.CreatedAt),
++            nameof(UserSession.LastSeenAt),
++            nameof(UserSession.ExpiresAt),
++            nameof(UserSession.RevokedAt),
++            nameof(UserSession.RevokedReason),
++            nameof(UserSession.IpAddress),
++            nameof(UserSession.UserAgent),
++            nameof(UserSession.IsPersistent));
++    }
++
++    private static void AssertNoPublicSetters(Type type, params string[] propertyNames)
++    {
++        foreach (var name in propertyNames)
++        {
++            var setter = type.GetProperty(name)!.SetMethod;
++            Assert.True(setter is null || !setter.IsPublic, $"{type.Name}.{name} has a public setter.");
++        }
++    }
++}

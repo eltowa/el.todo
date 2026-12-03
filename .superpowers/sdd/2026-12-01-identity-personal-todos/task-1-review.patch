@@ -1,0 +1,270 @@
+Task 1 staged delta: index tree 17fcb097da9dd063f47407c8a34cf8f2aee47d57 -> 39d472e192b0e81df4ce49e5ee7e36f1d0ff88c1
+ Directory.Packages.props               | 33 +++++++++++++++++++++++++++++++++
+ el.todo.slnx                           |  5 +++++
+ src/Api/Api.csproj                     |  7 ++++++-
+ src/Api/Program.cs                     | 27 ++-------------------------
+ src/AppHost/AppHost.cs                 |  5 ++++-
+ src/AppHost/AppHost.csproj             |  5 +++--
+ tests/Architecture/Architecture.csproj | 18 ++++++++++++++++++
+ tests/Directory.Build.props            |  5 +++++
+ tests/Integration/Integration.csproj   | 19 +++++++++++++++++++
+ tests/Unit/Unit.csproj                 | 17 +++++++++++++++++
+ 10 files changed, 112 insertions(+), 29 deletions(-)
+diff --git a/Directory.Packages.props b/Directory.Packages.props
+new file mode 100644
+index 0000000..f127dbc
+--- /dev/null
++++ b/Directory.Packages.props
+@@ -0,0 +1,33 @@
++<Project>
++  <PropertyGroup>
++    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
++  </PropertyGroup>
++  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'ServiceDefaults'">
++    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
++  </PropertyGroup>
++
++  <ItemGroup>
++    <PackageVersion Include="Aspire.Hosting.AppHost" Version="17.0.0" />
++    <PackageVersion Include="Aspire.Hosting.Dotnet" Version="17.0.0" />
++    <PackageVersion Include="Aspire.Hosting.PostgreSQL" Version="17.0.0" />
++    <PackageVersion Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="11.0.0-rc.3.26522.148" />
++    <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="11.0.0" />
++    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="11.0.0-rc.3.26522.148" />
++    <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="11.0.0-rc.3" />
++    <PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="10.10.0" />
++    <PackageVersion Include="Microsoft.Extensions.ServiceDiscovery" Version="10.10.0" />
++    <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.18.0" />
++    <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.18.0" />
++    <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.18.0" />
++    <PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.18.0" />
++    <PackageVersion Include="OpenTelemetry.Instrumentation.Runtime" Version="1.18.0" />
++    <PackageVersion Include="FluentValidation" Version="12.2.0" />
++    <PackageVersion Include="FluentValidation.DependencyInjectionExtensions" Version="12.2.0" />
++    <PackageVersion Include="Testcontainers.PostgreSql" Version="4.17.0" />
++    <PackageVersion Include="Respawn" Version="7.0.0" />
++    <PackageVersion Include="xunit.v3" Version="4.0.3" />
++    <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.1" />
++    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
++    <PackageVersion Include="NetArchTest.Rules" Version="1.3.2" />
++  </ItemGroup>
++</Project>
+diff --git a/el.todo.slnx b/el.todo.slnx
+index 4b85361..045b168 100644
+--- a/el.todo.slnx
++++ b/el.todo.slnx
+@@ -1,7 +1,12 @@
+ <Solution>
+   <Folder Name="/src/">
+     <Project Path="src/Api/Api.csproj" />
+     <Project Path="src/AppHost/AppHost.csproj" />
+     <Project Path="src/ServiceDefaults/ServiceDefaults.csproj" />
+   </Folder>
++  <Folder Name="/tests/">
++    <Project Path="tests/Unit/Unit.csproj" />
++    <Project Path="tests/Integration/Integration.csproj" />
++    <Project Path="tests/Architecture/Architecture.csproj" />
++  </Folder>
+ </Solution>
+diff --git a/src/Api/Api.csproj b/src/Api/Api.csproj
+index 9b4ed57..bbce4b3 100644
+--- a/src/Api/Api.csproj
++++ b/src/Api/Api.csproj
+@@ -1,17 +1,22 @@
+ <Project Sdk="Microsoft.NET.Sdk.Web">
+ 
+   <PropertyGroup>
+     <TargetFramework>net11.0</TargetFramework>
+     <Nullable>enable</Nullable>
+     <ImplicitUsings>enable</ImplicitUsings>
+   </PropertyGroup>
+ 
+   <ItemGroup>
+-    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="11.0.0" />
++    <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />
++    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
++    <PackageReference Include="Microsoft.EntityFrameworkCore" />
++    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
++    <PackageReference Include="FluentValidation" />
++    <PackageReference Include="FluentValidation.DependencyInjectionExtensions" />
+   </ItemGroup>
+ 
+   <ItemGroup>
+     <ProjectReference Include="../ServiceDefaults/ServiceDefaults.csproj" />
+   </ItemGroup>
+ 
+ </Project>
+diff --git a/src/Api/Program.cs b/src/Api/Program.cs
+index 25c5d8c..4de1052 100644
+--- a/src/Api/Program.cs
++++ b/src/Api/Program.cs
+@@ -1,42 +1,19 @@
+ using ServiceDefaults;
+ 
+ var builder = WebApplication.CreateBuilder(args);
+ 
+-builder.Services.AddOpenApi();
+ builder.AddServiceDefaults();
++builder.Services.AddOpenApi();
++builder.Services.AddAntiforgery();
+ 
+ var app = builder.Build();
+ 
+ if (app.Environment.IsDevelopment())
+ {
+     app.MapOpenApi();
+ }
+ 
+ app.UseHttpsRedirection();
+ app.MapDefaultEndpoints();
+ 
+-var summaries = new[]
+-{
+-    "Freezing", "Bracing", "Chilly", "Cool", "Mild", "Warm", "Balmy", "Hot", "Sweltering", "Scorching"
+-};
+-
+-app.MapGet("/weatherforecast", () =>
+-{
+-    var forecast =  Enumerable.Range(1, 5).Select(index =>
+-        new WeatherForecast
+-        (
+-            DateOnly.FromDateTime(DateTime.Now.AddDays(index)),
+-            Random.Shared.Next(-20, 55),
+-            summaries[Random.Shared.Next(summaries.Length)]
+-        ))
+-        .ToArray();
+-    return forecast;
+-})
+-.WithName("GetWeatherForecast");
+-
+ app.Run();
+-
+-record WeatherForecast(DateOnly Date, int TemperatureC, string? Summary)
+-{
+-    public int TemperatureF => 32 + (int)(TemperatureC / 0.5556);
+-}
+diff --git a/src/AppHost/AppHost.cs b/src/AppHost/AppHost.cs
+index 5726c63..bfdb9a2 100644
+--- a/src/AppHost/AppHost.cs
++++ b/src/AppHost/AppHost.cs
+@@ -1,5 +1,8 @@
+ var builder = DistributedApplication.CreateBuilder(args);
+ 
+-builder.AddDotnetProject("api", "../Api/Api.csproj");
++var todoDb = builder.AddPostgres("todo-db");
++
++builder.AddDotnetProject("api", "../Api/Api.csproj")
++    .WithReference(todoDb);
+ 
+ builder.Build().Run();
+diff --git a/src/AppHost/AppHost.csproj b/src/AppHost/AppHost.csproj
+index 167124c..ac85d90 100644
+--- a/src/AppHost/AppHost.csproj
++++ b/src/AppHost/AppHost.csproj
+@@ -1,20 +1,21 @@
+ <Project Sdk="Microsoft.NET.Sdk">
+ 
+   <PropertyGroup>
+     <OutputType>Exe</OutputType>
+     <TargetFramework>net11.0</TargetFramework>
+     <ImplicitUsings>enable</ImplicitUsings>
+     <Nullable>enable</Nullable>
+     <UserSecretsId>ce947c66-9047-4e1e-b1bd-40daa4051da9</UserSecretsId>
+   </PropertyGroup>
+ 
+   <ItemGroup>
+-    <PackageReference Include="Aspire.Hosting.AppHost" Version="17.0.0" />
+-    <PackageReference Include="Aspire.Hosting.Dotnet" Version="17.0.0" />
++    <PackageReference Include="Aspire.Hosting.AppHost" />
++    <PackageReference Include="Aspire.Hosting.Dotnet" />
++    <PackageReference Include="Aspire.Hosting.PostgreSQL" />
+   </ItemGroup>
+ 
+   <ItemGroup>
+     <ProjectReference Include="../Api/Api.csproj" />
+   </ItemGroup>
+ 
+ </Project>
+diff --git a/tests/Architecture/Architecture.csproj b/tests/Architecture/Architecture.csproj
+new file mode 100644
+index 0000000..b0a6460
+--- /dev/null
++++ b/tests/Architecture/Architecture.csproj
+@@ -0,0 +1,18 @@
++<Project Sdk="Microsoft.NET.Sdk">
++  <PropertyGroup>
++    <TargetFramework>net11.0</TargetFramework>
++    <Nullable>enable</Nullable>
++    <ImplicitUsings>enable</ImplicitUsings>
++  </PropertyGroup>
++
++  <ItemGroup>
++    <PackageReference Include="Microsoft.NET.Test.Sdk" />
++    <PackageReference Include="xunit.v3" />
++    <PackageReference Include="xunit.runner.visualstudio" />
++    <PackageReference Include="NetArchTest.Rules" />
++  </ItemGroup>
++
++  <ItemGroup>
++    <ProjectReference Include="../../src/Api/Api.csproj" />
++  </ItemGroup>
++</Project>
+diff --git a/tests/Directory.Build.props b/tests/Directory.Build.props
+new file mode 100644
+index 0000000..09520f8
+--- /dev/null
++++ b/tests/Directory.Build.props
+@@ -0,0 +1,5 @@
++<Project>
++  <PropertyGroup>
++    <IsPackable>false</IsPackable>
++  </PropertyGroup>
++</Project>
+diff --git a/tests/Integration/Integration.csproj b/tests/Integration/Integration.csproj
+new file mode 100644
+index 0000000..a1bb063
+--- /dev/null
++++ b/tests/Integration/Integration.csproj
+@@ -0,0 +1,19 @@
++<Project Sdk="Microsoft.NET.Sdk">
++  <PropertyGroup>
++    <TargetFramework>net11.0</TargetFramework>
++    <Nullable>enable</Nullable>
++    <ImplicitUsings>enable</ImplicitUsings>
++  </PropertyGroup>
++
++  <ItemGroup>
++    <PackageReference Include="Microsoft.NET.Test.Sdk" />
++    <PackageReference Include="xunit.v3" />
++    <PackageReference Include="xunit.runner.visualstudio" />
++    <PackageReference Include="Testcontainers.PostgreSql" />
++    <PackageReference Include="Respawn" />
++  </ItemGroup>
++
++  <ItemGroup>
++    <ProjectReference Include="../../src/Api/Api.csproj" />
++  </ItemGroup>
++</Project>
+diff --git a/tests/Unit/Unit.csproj b/tests/Unit/Unit.csproj
+new file mode 100644
+index 0000000..2284c7f
+--- /dev/null
++++ b/tests/Unit/Unit.csproj
+@@ -0,0 +1,17 @@
++<Project Sdk="Microsoft.NET.Sdk">
++  <PropertyGroup>
++    <TargetFramework>net11.0</TargetFramework>
++    <Nullable>enable</Nullable>
++    <ImplicitUsings>enable</ImplicitUsings>
++  </PropertyGroup>
++
++  <ItemGroup>
++    <PackageReference Include="Microsoft.NET.Test.Sdk" />
++    <PackageReference Include="xunit.v3" />
++    <PackageReference Include="xunit.runner.visualstudio" />
++  </ItemGroup>
++
++  <ItemGroup>
++    <ProjectReference Include="../../src/Api/Api.csproj" />
++  </ItemGroup>
++</Project>

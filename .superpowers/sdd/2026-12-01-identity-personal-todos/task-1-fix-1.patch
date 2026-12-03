@@ -1,0 +1,19 @@
+Task 1 fix-round 1 staged delta: 9b9e1c3a969d818e3d141e42a28a0f44ed7b7043 -> f81e8d06661e83161e3acdc6e11c146680369f13
+ src/Api/Api.http | 5 -----
+ 1 file changed, 5 deletions(-)
+diff --git a/src/Api/Api.http b/src/Api/Api.http
+index 154bf03..a3b56a0 100644
+--- a/src/Api/Api.http
++++ b/src/Api/Api.http
+@@ -1,11 +1,6 @@
+ @Api_HostAddress = http://localhost:5228
+ 
+ GET {{Api_HostAddress}}/openapi/v1.json
+ Accept: application/json
+ 
+ ###
+-
+-GET {{Api_HostAddress}}/weatherforecast/
+-Accept: application/json
+-
+-###

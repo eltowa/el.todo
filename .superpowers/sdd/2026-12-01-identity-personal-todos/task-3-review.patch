@@ -1,0 +1,2337 @@
+Task 3 staged delta: 54c5407a27dddd21035a8599cb8ffc5750b8b844 -> 0f6cac418fe58c3d29d194d20181b42bdbea6587
+ Directory.Packages.props                           |   8 +-
+ src/Api/Api.csproj                                 |   5 +
+ src/Api/Domain/Todos/TodoItem.cs                   | 167 ++++++
+ src/Api/Domain/Todos/TodoPriority.cs               |   9 +
+ src/Api/Domain/Todos/TodoStatus.cs                 |   8 +
+ .../Infrastructure/Identity/TodoIdentityUser.cs    |  18 +
+ src/Api/Infrastructure/Identity/UserSession.cs     |  16 +
+ src/Api/Infrastructure/Persistence/AppDbContext.cs |  39 ++
+ .../Configurations/TodoItemConfiguration.cs        |  51 ++
+ .../Configurations/UserSessionConfiguration.cs     |  19 +
+ ...61201151220_InitialIdentityAndTodos.Designer.cs | 588 ++++++++++++++++++++
+ .../20261201151220_InitialIdentityAndTodos.cs      | 396 ++++++++++++++
+ .../Migrations/AppDbContextModelSnapshot.cs        | 590 +++++++++++++++++++++
+ .../Persistence/TodoDbContextFactory.cs            |  18 +
+ src/Api/Program.cs                                 |   5 +
+ tests/Integration/Fixtures/PostgresApiFixture.cs   |  59 +++
+ .../Fixtures/PostgresFixtureSmokeTests.cs          |  21 +
+ tests/Unit/Domain/TodoItemTests.cs                 | 116 ++++
+ 18 files changed, 2130 insertions(+), 3 deletions(-)
+diff --git a/Directory.Packages.props b/Directory.Packages.props
+index f127dbc..167e7af 100644
+--- a/Directory.Packages.props
++++ b/Directory.Packages.props
+@@ -1,33 +1,35 @@
+ <Project>
+   <PropertyGroup>
+     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+   </PropertyGroup>
+   <PropertyGroup Condition="'$(MSBuildProjectName)' == 'ServiceDefaults'">
+     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+   </PropertyGroup>
+ 
+   <ItemGroup>
+     <PackageVersion Include="Aspire.Hosting.AppHost" Version="17.0.0" />
+     <PackageVersion Include="Aspire.Hosting.Dotnet" Version="17.0.0" />
+     <PackageVersion Include="Aspire.Hosting.PostgreSQL" Version="17.0.0" />
+-    <PackageVersion Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="11.0.0-rc.3.26522.148" />
++    <PackageVersion Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="11.0.0" />
+     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="11.0.0" />
+-    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="11.0.0-rc.3.26522.148" />
+-    <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="11.0.0-rc.3" />
++    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="11.0.0" />
++    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="11.0.0" />
++    <PackageVersion Include="EFCore.NamingConventions" Version="11.0.0" />
++    <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="11.0.0" />
+     <PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="10.10.0" />
+     <PackageVersion Include="Microsoft.Extensions.ServiceDiscovery" Version="10.10.0" />
+     <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.18.0" />
+     <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.18.0" />
+     <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.18.0" />
+     <PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.18.0" />
+     <PackageVersion Include="OpenTelemetry.Instrumentation.Runtime" Version="1.18.0" />
+     <PackageVersion Include="FluentValidation" Version="12.2.0" />
+     <PackageVersion Include="FluentValidation.DependencyInjectionExtensions" Version="12.2.0" />
+     <PackageVersion Include="Testcontainers.PostgreSql" Version="4.17.0" />
+     <PackageVersion Include="Respawn" Version="7.0.0" />
+     <PackageVersion Include="xunit.v3" Version="4.0.3" />
+     <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.1" />
+     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
+     <PackageVersion Include="NetArchTest.Rules" Version="1.3.2" />
+   </ItemGroup>
+ </Project>
+diff --git a/src/Api/Api.csproj b/src/Api/Api.csproj
+index bbce4b3..f7fffbe 100644
+--- a/src/Api/Api.csproj
++++ b/src/Api/Api.csproj
+@@ -1,22 +1,27 @@
+ <Project Sdk="Microsoft.NET.Sdk.Web">
+ 
+   <PropertyGroup>
+     <TargetFramework>net11.0</TargetFramework>
+     <Nullable>enable</Nullable>
+     <ImplicitUsings>enable</ImplicitUsings>
+   </PropertyGroup>
+ 
+   <ItemGroup>
+     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />
+     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+     <PackageReference Include="Microsoft.EntityFrameworkCore" />
++    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
++      <PrivateAssets>all</PrivateAssets>
++      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
++    </PackageReference>
++    <PackageReference Include="EFCore.NamingConventions" />
+     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+     <PackageReference Include="FluentValidation" />
+     <PackageReference Include="FluentValidation.DependencyInjectionExtensions" />
+   </ItemGroup>
+ 
+   <ItemGroup>
+     <ProjectReference Include="../ServiceDefaults/ServiceDefaults.csproj" />
+   </ItemGroup>
+ 
+ </Project>
+diff --git a/src/Api/Domain/Todos/TodoItem.cs b/src/Api/Domain/Todos/TodoItem.cs
+new file mode 100644
+index 0000000..8ed26ff
+--- /dev/null
++++ b/src/Api/Domain/Todos/TodoItem.cs
+@@ -0,0 +1,167 @@
++using Api.Common.Results;
++
++namespace Api.Domain.Todos;
++
++public sealed class TodoItem
++{
++    private TodoItem() { }
++
++    public Guid Id { get; private set; }
++    public Guid OwnerUserId { get; private set; }
++    public Guid? WorkspaceId { get; private set; }
++    public Guid? CategoryId { get; private set; }
++    public string Title { get; private set; } = default!;
++    public string? Description { get; private set; }
++    public TodoPriority Priority { get; private set; }
++    public TodoStatus Status { get; private set; }
++    public DateTimeOffset? DueAt { get; private set; }
++    public DateTimeOffset? CompletedAt { get; private set; }
++    public Guid? CompletedByUserId { get; private set; }
++    public DateTimeOffset? ArchivedAt { get; private set; }
++    public DateTimeOffset? DeletedAt { get; private set; }
++    public Guid? DeletedByUserId { get; private set; }
++    public DateTimeOffset CreatedAt { get; private set; }
++    public DateTimeOffset UpdatedAt { get; private set; }
++    public uint Version { get; private set; }
++
++    public static Result<TodoItem> Create(
++        Guid ownerId,
++        string? title,
++        string? description,
++        TodoPriority priority,
++        DateTimeOffset? dueAt,
++        DateTimeOffset now)
++    {
++        if (ownerId == Guid.Empty)
++            return Result<TodoItem>.Fail(new Error(ErrorKind.Validation, "todo_owner_required", "A todo owner is required."));
++
++        var trimmedTitle = title?.Trim();
++        if (string.IsNullOrEmpty(trimmedTitle) || trimmedTitle.Length > 200)
++            return Result<TodoItem>.Fail(new Error(ErrorKind.Validation, "todo_title_invalid", "Title must contain 1 to 200 characters."));
++
++        if (description is not null && description.Length > 10_000)
++            return Result<TodoItem>.Fail(new Error(ErrorKind.Validation, "todo_description_invalid", "Description cannot exceed 10,000 characters."));
++
++        return Result<TodoItem>.Ok(new TodoItem
++        {
++            Id = Guid.CreateVersion7(),
++            OwnerUserId = ownerId,
++            Title = trimmedTitle,
++            Description = description,
++            Priority = priority,
++            Status = TodoStatus.Pending,
++            DueAt = dueAt,
++            CreatedAt = now,
++            UpdatedAt = now
++        });
++    }
++
++    public void UpdateTitle(string? title, DateTimeOffset now)
++    {
++        EnsureEditable();
++        var trimmed = title?.Trim();
++        if (string.IsNullOrEmpty(trimmed) || trimmed.Length > 200)
++            throw new InvalidOperationException("todo_title_invalid");
++        Title = trimmed;
++        UpdatedAt = now;
++    }
++
++    public void UpdateDescription(string? description, DateTimeOffset now)
++    {
++        EnsureEditable();
++        if (description is not null && description.Length > 10_000)
++            throw new InvalidOperationException("todo_description_invalid");
++        Description = description;
++        UpdatedAt = now;
++    }
++
++    public void UpdatePriority(TodoPriority priority, DateTimeOffset now)
++    {
++        EnsureEditable();
++        Priority = priority;
++        UpdatedAt = now;
++    }
++
++    public void UpdateDueAt(DateTimeOffset? dueAt, DateTimeOffset now)
++    {
++        EnsureEditable();
++        DueAt = dueAt;
++        UpdatedAt = now;
++    }
++
++    public bool Start(DateTimeOffset now)
++    {
++        EnsureEditable();
++        if (Status == TodoStatus.InProgress) return false;
++        if (Status != TodoStatus.Pending) throw new InvalidOperationException("invalid_state_transition");
++        Status = TodoStatus.InProgress;
++        UpdatedAt = now;
++        return true;
++    }
++
++    public bool Complete(Guid userId, DateTimeOffset now)
++    {
++        EnsureNotDeletedOrArchived();
++        if (Status == TodoStatus.Completed) return false;
++        if (Status is not (TodoStatus.Pending or TodoStatus.InProgress))
++            throw new InvalidOperationException("invalid_state_transition");
++        Status = TodoStatus.Completed;
++        CompletedAt = now;
++        CompletedByUserId = userId;
++        UpdatedAt = now;
++        return true;
++    }
++
++    public bool Reopen(DateTimeOffset now)
++    {
++        EnsureNotDeletedOrArchived();
++        if (Status != TodoStatus.Completed) return false;
++        Status = TodoStatus.Pending;
++        CompletedAt = null;
++        CompletedByUserId = null;
++        UpdatedAt = now;
++        return true;
++    }
++
++    public bool Archive(DateTimeOffset now)
++    {
++        if (ArchivedAt is not null) return false;
++        if (DeletedAt is not null) throw new InvalidOperationException("invalid_state_transition");
++        ArchivedAt = now;
++        UpdatedAt = now;
++        return true;
++    }
++
++    public bool SoftDelete(Guid userId, DateTimeOffset now)
++    {
++        if (DeletedAt is not null) return false;
++        DeletedAt = now;
++        DeletedByUserId = userId;
++        UpdatedAt = now;
++        return true;
++    }
++
++    public bool Restore(DateTimeOffset now)
++    {
++        if (DeletedAt is null) return false;
++        if (now >= DeletedAt.Value.AddDays(30))
++            throw new InvalidOperationException("retention_expired");
++        DeletedAt = null;
++        DeletedByUserId = null;
++        UpdatedAt = now;
++        return true;
++    }
++
++    private void EnsureEditable()
++    {
++        EnsureNotDeletedOrArchived();
++        if (Status == TodoStatus.Completed)
++            throw new InvalidOperationException("todo_completed");
++    }
++
++    private void EnsureNotDeletedOrArchived()
++    {
++        if (DeletedAt is not null) throw new InvalidOperationException("invalid_state_transition");
++        if (ArchivedAt is not null) throw new InvalidOperationException("todo_archived");
++    }
++}
+diff --git a/src/Api/Domain/Todos/TodoPriority.cs b/src/Api/Domain/Todos/TodoPriority.cs
+new file mode 100644
+index 0000000..d490381
+--- /dev/null
++++ b/src/Api/Domain/Todos/TodoPriority.cs
+@@ -0,0 +1,9 @@
++namespace Api.Domain.Todos;
++
++public enum TodoPriority
++{
++    Low,
++    Medium,
++    High,
++    Urgent
++}
+diff --git a/src/Api/Domain/Todos/TodoStatus.cs b/src/Api/Domain/Todos/TodoStatus.cs
+new file mode 100644
+index 0000000..be1374e
+--- /dev/null
++++ b/src/Api/Domain/Todos/TodoStatus.cs
+@@ -0,0 +1,8 @@
++namespace Api.Domain.Todos;
++
++public enum TodoStatus
++{
++    Pending,
++    InProgress,
++    Completed
++}
+diff --git a/src/Api/Infrastructure/Identity/TodoIdentityUser.cs b/src/Api/Infrastructure/Identity/TodoIdentityUser.cs
+new file mode 100644
+index 0000000..5bc0cd7
+--- /dev/null
++++ b/src/Api/Infrastructure/Identity/TodoIdentityUser.cs
+@@ -0,0 +1,18 @@
++using Microsoft.AspNetCore.Identity;
++
++namespace Api.Infrastructure.Identity;
++
++public sealed class TodoIdentityUser : IdentityUser<Guid>
++{
++    public string DisplayName { get; set; } = "User";
++    public string? AvatarUrl { get; set; }
++    public string TimeZoneId { get; set; } = "UTC";
++    public string Locale { get; set; } = "en";
++    public string Status { get; set; } = "Active";
++    public DateTimeOffset? DisabledAt { get; set; }
++    public string? DisabledReason { get; set; }
++    public Guid? DisabledByUserId { get; set; }
++    public DateTimeOffset? DeletionRequestedAt { get; set; }
++    public DateTimeOffset CreatedAt { get; set; }
++    public DateTimeOffset UpdatedAt { get; set; }
++}
+diff --git a/src/Api/Infrastructure/Identity/UserSession.cs b/src/Api/Infrastructure/Identity/UserSession.cs
+new file mode 100644
+index 0000000..215ad6a
+--- /dev/null
++++ b/src/Api/Infrastructure/Identity/UserSession.cs
+@@ -0,0 +1,16 @@
++namespace Api.Infrastructure.Identity;
++
++public sealed class UserSession
++{
++    public Guid Id { get; set; }
++    public Guid UserId { get; set; }
++    public TodoIdentityUser User { get; set; } = default!;
++    public DateTimeOffset CreatedAt { get; set; }
++    public DateTimeOffset LastSeenAt { get; set; }
++    public DateTimeOffset ExpiresAt { get; set; }
++    public DateTimeOffset? RevokedAt { get; set; }
++    public string? RevokedReason { get; set; }
++    public string? IpAddress { get; set; }
++    public string? UserAgent { get; set; }
++    public bool IsPersistent { get; set; }
++}
+diff --git a/src/Api/Infrastructure/Persistence/AppDbContext.cs b/src/Api/Infrastructure/Persistence/AppDbContext.cs
+new file mode 100644
+index 0000000..f09c578
+--- /dev/null
++++ b/src/Api/Infrastructure/Persistence/AppDbContext.cs
+@@ -0,0 +1,39 @@
++using Api.Domain.Todos;
++using Api.Infrastructure.Identity;
++using Api.Infrastructure.Persistence.Configurations;
++using Microsoft.AspNetCore.Identity;
++using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
++using Microsoft.EntityFrameworkCore;
++
++namespace Api.Infrastructure.Persistence;
++
++public sealed class AppDbContext : IdentityDbContext<TodoIdentityUser, IdentityRole<Guid>, Guid>
++{
++    public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
++
++    public DbSet<TodoItem> TodoItems => Set<TodoItem>();
++    public DbSet<UserSession> UserSessions => Set<UserSession>();
++
++    protected override void OnModelCreating(ModelBuilder builder)
++    {
++        builder.HasDefaultSchema("app");
++        base.OnModelCreating(builder);
++        builder.Entity<TodoIdentityUser>().ToTable("asp_net_users");
++        builder.Entity<IdentityRole<Guid>>().ToTable("asp_net_roles");
++        builder.Entity<IdentityUserRole<Guid>>().ToTable("asp_net_user_roles");
++        builder.Entity<IdentityUserClaim<Guid>>().ToTable("asp_net_user_claims");
++        builder.Entity<IdentityRoleClaim<Guid>>().ToTable("asp_net_role_claims");
++        builder.Entity<IdentityUserLogin<Guid>>().ToTable("asp_net_user_logins");
++        builder.Entity<IdentityUserToken<Guid>>().ToTable("asp_net_user_tokens");
++        builder.ApplyConfiguration(new TodoItemConfiguration());
++        builder.ApplyConfiguration(new UserSessionConfiguration());
++        builder.Entity<TodoIdentityUser>(entity =>
++        {
++            entity.Property(x => x.DisplayName).IsRequired().HasMaxLength(100);
++            entity.Property(x => x.AvatarUrl).HasMaxLength(500);
++            entity.Property(x => x.TimeZoneId).IsRequired().HasDefaultValue("UTC");
++            entity.Property(x => x.Locale).IsRequired().HasDefaultValue("en");
++            entity.Property(x => x.Status).IsRequired().HasDefaultValue("Active");
++        });
++    }
++}
+diff --git a/src/Api/Infrastructure/Persistence/Configurations/TodoItemConfiguration.cs b/src/Api/Infrastructure/Persistence/Configurations/TodoItemConfiguration.cs
+new file mode 100644
+index 0000000..7cee9b5
+--- /dev/null
++++ b/src/Api/Infrastructure/Persistence/Configurations/TodoItemConfiguration.cs
+@@ -0,0 +1,51 @@
++using Api.Domain.Todos;
++using Api.Infrastructure.Identity;
++using Microsoft.EntityFrameworkCore;
++using Microsoft.EntityFrameworkCore.Metadata.Builders;
++
++namespace Api.Infrastructure.Persistence.Configurations;
++
++public sealed class TodoItemConfiguration : IEntityTypeConfiguration<TodoItem>
++{
++    public void Configure(EntityTypeBuilder<TodoItem> builder)
++    {
++        builder.ToTable("todo_items", "app", table =>
++        {
++            table.HasCheckConstraint("ck_todo_title", "char_length(title) BETWEEN 1 AND 200");
++            table.HasCheckConstraint("ck_todo_desc", "description IS NULL OR char_length(description) <= 10000");
++            table.HasCheckConstraint("ck_todo_status", "status IN ('Pending','InProgress','Completed')");
++            table.HasCheckConstraint("ck_todo_priority", "priority IN ('Low','Medium','High','Urgent')");
++            table.HasCheckConstraint("ck_todo_completion",
++                "(status = 'Completed' AND completed_at IS NOT NULL) OR (status <> 'Completed' AND completed_at IS NULL)");
++        });
++
++        builder.HasKey(x => x.Id);
++        builder.Property(x => x.Title).IsRequired().HasMaxLength(200);
++        builder.Property(x => x.Description).HasMaxLength(10_000);
++        builder.Property(x => x.Status).HasConversion<string>().IsRequired();
++        builder.Property(x => x.Priority).HasConversion<string>().IsRequired();
++        builder.Property(x => x.Version)
++            .HasColumnName("xmin")
++            .HasColumnType("xid")
++            .ValueGeneratedOnAddOrUpdate()
++            .IsConcurrencyToken();
++        builder.HasQueryFilter(x => x.DeletedAt == null);
++
++        builder.HasIndex(x => new { x.OwnerUserId, x.Status, x.DueAt }).HasDatabaseName("ix_todo_personal");
++        builder.HasIndex(x => x.DueAt).HasDatabaseName("ix_todo_due");
++        builder.HasIndex(x => new { x.OwnerUserId, x.DeletedAt }).HasDatabaseName("ix_todo_deleted");
++        builder.HasIndex(x => new { x.OwnerUserId, x.CompletedAt }).HasDatabaseName("ix_todo_completed");
++        builder.HasOne<TodoIdentityUser>()
++            .WithMany()
++            .HasForeignKey(x => x.OwnerUserId)
++            .OnDelete(DeleteBehavior.Restrict);
++        builder.HasOne<TodoIdentityUser>()
++            .WithMany()
++            .HasForeignKey(x => x.CompletedByUserId)
++            .OnDelete(DeleteBehavior.SetNull);
++        builder.HasOne<TodoIdentityUser>()
++            .WithMany()
++            .HasForeignKey(x => x.DeletedByUserId)
++            .OnDelete(DeleteBehavior.SetNull);
++    }
++}
+diff --git a/src/Api/Infrastructure/Persistence/Configurations/UserSessionConfiguration.cs b/src/Api/Infrastructure/Persistence/Configurations/UserSessionConfiguration.cs
+new file mode 100644
+index 0000000..b7e3391
+--- /dev/null
++++ b/src/Api/Infrastructure/Persistence/Configurations/UserSessionConfiguration.cs
+@@ -0,0 +1,19 @@
++using Api.Infrastructure.Identity;
++using Microsoft.EntityFrameworkCore;
++using Microsoft.EntityFrameworkCore.Metadata.Builders;
++
++namespace Api.Infrastructure.Persistence.Configurations;
++
++public sealed class UserSessionConfiguration : IEntityTypeConfiguration<UserSession>
++{
++    public void Configure(EntityTypeBuilder<UserSession> builder)
++    {
++        builder.ToTable("user_sessions", "app");
++        builder.HasKey(x => x.Id);
++        builder.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
++        builder.HasIndex(x => x.UserId).HasDatabaseName("ix_user_sessions_active")
++            .HasFilter("revoked_at IS NULL");
++        builder.Property(x => x.IpAddress).HasMaxLength(64);
++        builder.Property(x => x.UserAgent).HasMaxLength(400);
++    }
++}
+diff --git a/src/Api/Infrastructure/Persistence/Migrations/20261201151220_InitialIdentityAndTodos.Designer.cs b/src/Api/Infrastructure/Persistence/Migrations/20261201151220_InitialIdentityAndTodos.Designer.cs
+new file mode 100644
+index 0000000..d7c595a
+--- /dev/null
++++ b/src/Api/Infrastructure/Persistence/Migrations/20261201151220_InitialIdentityAndTodos.Designer.cs
+@@ -0,0 +1,588 @@
++// <auto-generated />
++using System;
++using Api.Infrastructure.Persistence;
++using Microsoft.EntityFrameworkCore;
++using Microsoft.EntityFrameworkCore.Infrastructure;
++using Microsoft.EntityFrameworkCore.Migrations;
++using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
++using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
++
++#nullable disable
++
++namespace Api.Infrastructure.Persistence.Migrations;
++
++[DbContext(typeof(AppDbContext))]
++[Migration("20261201151220_InitialIdentityAndTodos")]
++partial class _20261201151220_InitialIdentityAndTodos
++{
++    /// <inheritdoc />
++    protected override void BuildTargetModel(ModelBuilder modelBuilder)
++    {
++#pragma warning disable 612, 618
++        modelBuilder
++            .HasDefaultSchema("app")
++            .HasAnnotation("ProductVersion", "11.0.0")
++            .HasAnnotation("Relational:MaxIdentifierLength", 63);
++
++        NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
++
++        modelBuilder.Entity("Api.Domain.Todos.TodoItem", b =>
++            {
++                b.Property<Guid>("Id")
++                    .ValueGeneratedOnAdd()
++                    .HasColumnType("uuid")
++                    .HasColumnName("id");
++
++                b.Property<DateTimeOffset?>("ArchivedAt")
++                    .HasColumnType("timestamp with time zone")
++                    .HasColumnName("archived_at");
++
++                b.Property<Guid?>("CategoryId")
++                    .HasColumnType("uuid")
++                    .HasColumnName("category_id");
++
++                b.Property<DateTimeOffset?>("CompletedAt")
++                    .HasColumnType("timestamp with time zone")
++                    .HasColumnName("completed_at");
++
++                b.Property<Guid?>("CompletedByUserId")
++                    .HasColumnType("uuid")
++                    .HasColumnName("completed_by_user_id");
++
++                b.Property<DateTimeOffset>("CreatedAt")
++                    .HasColumnType("timestamp with time zone")
++                    .HasColumnName("created_at");
++
++                b.Property<DateTimeOffset?>("DeletedAt")
++                    .HasColumnType("timestamp with time zone")
++                    .HasColumnName("deleted_at");
++
++                b.Property<Guid?>("DeletedByUserId")
++                    .HasColumnType("uuid")
++                    .HasColumnName("deleted_by_user_id");
++
++                b.Property<string>("Description")
++                    .HasMaxLength(10000)
++                    .HasColumnType("character varying(10000)")
++                    .HasColumnName("description");
++
++                b.Property<DateTimeOffset?>("DueAt")
++                    .HasColumnType("timestamp with time zone")
++                    .HasColumnName("due_at");
++
++                b.Property<Guid>("OwnerUserId")
++                    .HasColumnType("uuid")
++                    .HasColumnName("owner_user_id");
++
++                b.Property<string>("Priority")
++                    .IsRequired()
++                    .HasColumnType("text")
++                    .HasColumnName("priority");
++
++                b.Property<string>("Status")
++                    .IsRequired()
++                    .HasColumnType("text")
++                    .HasColumnName("status");
++
++                b.Property<string>("Title")
++                    .IsRequired()
++                    .HasMaxLength(200)
++                    .HasColumnType("character varying(200)")
++                    .HasColumnName("title");
++
++                b.Property<DateTimeOffset>("UpdatedAt")
++                    .HasColumnType("timestamp with time zone")
++                    .HasColumnName("updated_at");
++
++                b.Property<uint>("Version")
++                    .IsConcurrencyToken()
++                    .ValueGeneratedOnAddOrUpdate()
++                    .HasColumnType("xid")
++                    .HasColumnName("xmin");
++
++                b.Property<Guid?>("WorkspaceId")
++                    .HasColumnType("uuid")
++                    .HasColumnName("workspace_id");
++
++                b.HasKey("Id")
++                    .HasName("pk_todo_items");
++
++                b.HasIndex("CompletedByUserId")
++                    .HasDatabaseName("ix_todo_items_completed_by_user_id");
++
++                b.HasIndex("DeletedByUserId")
++                    .HasDatabaseName("ix_todo_items_deleted_by_user_id");
++
++                b.HasIndex("DueAt")
++                    .HasDatabaseName("ix_todo_due");
++
++                b.HasIndex("OwnerUserId", "CompletedAt")
++                    .HasDatabaseName("ix_todo_completed");
++
++                b.HasIndex("OwnerUserId", "DeletedAt")
++                    .HasDatabaseName("ix_todo_deleted");
++
++                b.HasIndex("OwnerUserId", "Status", "DueAt")
++                    .HasDatabaseName("ix_todo_personal");
++
++                b.ToTable("todo_items", "app", t =>
++                    {
++                        t.HasCheckConstraint("ck_todo_completion", "(status = 'Completed' AND completed_at IS NOT NULL) OR (status <> 'Completed' AND completed_at IS NULL)");
++
++                        t.HasCheckConstraint("ck_todo_desc", "description IS NULL OR char_length(description) <= 10000");
++
++                        t.HasCheckConstraint("ck_todo_priority", "priority IN ('Low','Medium','High','Urgent')");
++
++                        t.HasCheckConstraint("ck_todo_status", "status IN ('Pending','InProgress','Completed')");
++
++                        t.HasCheckConstraint("ck_todo_title", "char_length(title) BETWEEN 1 AND 200");
++                    });
++            });
++
++        modelBuilder.Entity("Api.Infrastructure.Identity.TodoIdentityUser", b =>
++            {
++                b.Property<Guid>("Id")
++                    .ValueGeneratedOnAdd()
++                    .HasColumnType("uuid")
++                    .HasColumnName("id");
++
++                b.Property<int>("AccessFailedCount")
++                    .HasColumnType("integer")
++                    .HasColumnName("access_failed_count");
++
++                b.Property<string>("AvatarUrl")
++                    .HasMaxLength(500)
++                    .HasColumnType("character varying(500)")
++                    .HasColumnName("avatar_url");
++
++                b.Property<string>("ConcurrencyStamp")
++                    .IsConcurrencyToken()
++                    .HasColumnType("text")
++                    .HasColumnName("concurrency_stamp");
++
++                b.Property<DateTimeOffset>("CreatedAt")
++                    .HasColumnType("timestamp with time zone")
++                    .HasColumnName("created_at");
++
++                b.Property<DateTimeOffset?>("DeletionRequestedAt")
++                    .HasColumnType("timestamp with time zone")
++                    .HasColumnName("deletion_requested_at");
++
++                b.Property<DateTimeOffset?>("DisabledAt")
++                    .HasColumnType("timestamp with time zone")
++                    .HasColumnName("disabled_at");
++
++                b.Property<Guid?>("DisabledByUserId")
++                    .HasColumnType("uuid")
++                    .HasColumnName("disabled_by_user_id");
++
++                b.Property<string>("DisabledReason")
++                    .HasColumnType("text")
++                    .HasColumnName("disabled_reason");
++
++                b.Property<string>("DisplayName")
++                    .IsRequired()
++                    .HasMaxLength(100)
++                    .HasColumnType("character varying(100)")
++                    .HasColumnName("display_name");
++
++                b.Property<string>("Email")
++                    .HasMaxLength(256)
++                    .HasColumnType("character varying(256)")
++                    .HasColumnName("email");
++
++                b.Property<bool>("EmailConfirmed")
++                    .HasColumnType("boolean")
++                    .HasColumnName("email_confirmed");
++
++                b.Property<string>("Locale")
++                    .IsRequired()
++                    .ValueGeneratedOnAdd()
++                    .HasColumnType("text")
++                    .HasDefaultValue("en")
++                    .HasColumnName("locale");
++
++                b.Property<bool>("LockoutEnabled")
++                    .HasColumnType("boolean")
++                    .HasColumnName("lockout_enabled");
++
++                b.Property<DateTimeOffset?>("LockoutEnd")
++                    .HasColumnType("timestamp with time zone")
++                    .HasColumnName("lockout_end");
++
++                b.Property<string>("NormalizedEmail")
++                    .HasMaxLength(256)
++                    .HasColumnType("character varying(256)")
++                    .HasColumnName("normalized_email");
++
++                b.Property<string>("NormalizedUserName")
++                    .HasMaxLength(256)
++                    .HasColumnType("character varying(256)")
++                    .HasColumnName("normalized_user_name");
++
++                b.Property<string>("PasswordHash")
++                    .HasColumnType("text")
++                    .HasColumnName("password_hash");
++
++                b.Property<string>("PhoneNumber")
++                    .HasColumnType("text")
++                    .HasColumnName("phone_number");
++
++                b.Property<bool>("PhoneNumberConfirmed")
++                    .HasColumnType("boolean")
++                    .HasColumnName("phone_number_confirmed");
++
++                b.Property<string>("SecurityStamp")
++                    .HasColumnType("text")
++                    .HasColumnName("security_stamp");
++
++                b.Property<string>("Status")
++                    .IsRequired()
++                    .ValueGeneratedOnAdd()
++                    .HasColumnType("text")
++                    .HasDefaultValue("Active")
++                    .HasColumnName("status");
++
++                b.Property<string>("TimeZoneId")
++                    .IsRequired()
++                    .ValueGeneratedOnAdd()
++                    .HasColumnType("text")
++                    .HasDefaultValue("UTC")
++                    .HasColumnName("time_zone_id");
++
++                b.Property<bool>("TwoFactorEnabled")
++                    .HasColumnType("boolean")
++                    .HasColumnName("two_factor_enabled");
++
++                b.Property<DateTimeOffset>("UpdatedAt")
++                    .HasColumnType("timestamp with time zone")
++                    .HasColumnName("updated_at");
++
++                b.Property<string>("UserName")
++                    .HasMaxLength(256)
++                    .HasColumnType("character varying(256)")
++                    .HasColumnName("user_name");
++
++                b.HasKey("Id")
++                    .HasName("pk_asp_net_users");
++
++                b.HasIndex("NormalizedEmail")
++                    .HasDatabaseName("EmailIndex");
++
++                b.HasIndex("NormalizedUserName")
++                    .IsUnique()
++                    .HasDatabaseName("UserNameIndex");
++
++                b.ToTable("asp_net_users", "app");
++            });
++
++        modelBuilder.Entity("Api.Infrastructure.Identity.UserSession", b =>
++            {
++                b.Property<Guid>("Id")
++                    .ValueGeneratedOnAdd()
++                    .HasColumnType("uuid")
++                    .HasColumnName("id");
++
++                b.Property<DateTimeOffset>("CreatedAt")
++                    .HasColumnType("timestamp with time zone")
++                    .HasColumnName("created_at");
++
++                b.Property<DateTimeOffset>("ExpiresAt")
++                    .HasColumnType("timestamp with time zone")
++                    .HasColumnName("expires_at");
++
++                b.Property<string>("IpAddress")
++                    .HasMaxLength(64)
++                    .HasColumnType("character varying(64)")
++                    .HasColumnName("ip_address");
++
++                b.Property<bool>("IsPersistent")
++                    .HasColumnType("boolean")
++                    .HasColumnName("is_persistent");
++
++                b.Property<DateTimeOffset>("LastSeenAt")
++                    .HasColumnType("timestamp with time zone")
++                    .HasColumnName("last_seen_at");
++
++                b.Property<DateTimeOffset?>("RevokedAt")
++                    .HasColumnType("timestamp with time zone")
++                    .HasColumnName("revoked_at");
++
++                b.Property<string>("RevokedReason")
++                    .HasColumnType("text")
++                    .HasColumnName("revoked_reason");
++
++                b.Property<string>("UserAgent")
++                    .HasMaxLength(400)
++                    .HasColumnType("character varying(400)")
++                    .HasColumnName("user_agent");
++
++                b.Property<Guid>("UserId")
++                    .HasColumnType("uuid")
++                    .HasColumnName("user_id");
++
++                b.HasKey("Id")
++                    .HasName("pk_user_sessions");
++
++                b.HasIndex("UserId")
++                    .HasDatabaseName("ix_user_sessions_active")
++                    .HasFilter("revoked_at IS NULL");
++
++                b.ToTable("user_sessions", "app");
++            });
++
++        modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", b =>
++            {
++                b.Property<Guid>("Id")
++                    .ValueGeneratedOnAdd()
++                    .HasColumnType("uuid")
++                    .HasColumnName("id");
++
++                b.Property<string>("ConcurrencyStamp")
++                    .IsConcurrencyToken()
++                    .HasColumnType("text")
++                    .HasColumnName("concurrency_stamp");
++
++                b.Property<string>("Name")
++                    .HasMaxLength(256)
++                    .HasColumnType("character varying(256)")
++                    .HasColumnName("name");
++
++                b.Property<string>("NormalizedName")
++                    .HasMaxLength(256)
++                    .HasColumnType("character varying(256)")
++                    .HasColumnName("normalized_name");
++
++                b.HasKey("Id")
++                    .HasName("pk_asp_net_roles");
++
++                b.HasIndex("NormalizedName")
++                    .IsUnique()
++                    .HasDatabaseName("RoleNameIndex");
++
++                b.ToTable("asp_net_roles", "app");
++            });
++
++        modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
++            {
++                var id = b.Property<int>("Id")
++                    .ValueGeneratedOnAdd()
++                    .HasColumnType("integer")
++                    .HasColumnName("id");
++
++                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
++
++                b.Property<string>("ClaimType")
++                    .HasColumnType("text")
++                    .HasColumnName("claim_type");
++
++                b.Property<string>("ClaimValue")
++                    .HasColumnType("text")
++                    .HasColumnName("claim_value");
++
++                b.Property<Guid>("RoleId")
++                    .HasColumnType("uuid")
++                    .HasColumnName("role_id");
++
++                b.HasKey("Id")
++                    .HasName("pk_asp_net_role_claims");
++
++                b.HasIndex("RoleId")
++                    .HasDatabaseName("ix_asp_net_role_claims_role_id");
++
++                b.ToTable("asp_net_role_claims", "app");
++            });
++
++        modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<System.Guid>", b =>
++            {
++                var id = b.Property<int>("Id")
++                    .ValueGeneratedOnAdd()
++                    .HasColumnType("integer")
++                    .HasColumnName("id");
++
++                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
++
++                b.Property<string>("ClaimType")
++                    .HasColumnType("text")
++                    .HasColumnName("claim_type");
++
++                b.Property<string>("ClaimValue")
++                    .HasColumnType("text")
++                    .HasColumnName("claim_value");
++
++                b.Property<Guid>("UserId")
++                    .HasColumnType("uuid")
++                    .HasColumnName("user_id");
++
++                b.HasKey("Id")
++                    .HasName("pk_asp_net_user_claims");
++
++                b.HasIndex("UserId")
++                    .HasDatabaseName("ix_asp_net_user_claims_user_id");
++
++                b.ToTable("asp_net_user_claims", "app");
++            });
++
++        modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserLogin<System.Guid>", b =>
++            {
++                b.Property<string>("LoginProvider")
++                    .HasColumnType("text")
++                    .HasColumnName("login_provider");
++
++                b.Property<string>("ProviderKey")
++                    .HasColumnType("text")
++                    .HasColumnName("provider_key");
++
++                b.Property<string>("ProviderDisplayName")
++                    .HasColumnType("text")
++                    .HasColumnName("provider_display_name");
++
++                b.Property<Guid>("UserId")
++                    .HasColumnType("uuid")
++                    .HasColumnName("user_id");
++
++                b.HasKey("LoginProvider", "ProviderKey")
++                    .HasName("pk_asp_net_user_logins");
++
++                b.HasIndex("UserId")
++                    .HasDatabaseName("ix_asp_net_user_logins_user_id");
++
++                b.ToTable("asp_net_user_logins", "app");
++            });
++
++        modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserRole<System.Guid>", b =>
++            {
++                b.Property<Guid>("UserId")
++                    .HasColumnType("uuid")
++                    .HasColumnName("user_id");
++
++                b.Property<Guid>("RoleId")
++                    .HasColumnType("uuid")
++                    .HasColumnName("role_id");
++
++                b.HasKey("UserId", "RoleId")
++                    .HasName("pk_asp_net_user_roles");
++
++                b.HasIndex("RoleId")
++                    .HasDatabaseName("ix_asp_net_user_roles_role_id");
++
++                b.ToTable("asp_net_user_roles", "app");
++            });
++
++        modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserToken<System.Guid>", b =>
++            {
++                b.Property<Guid>("UserId")
++                    .HasColumnType("uuid")
++                    .HasColumnName("user_id");
++
++                b.Property<string>("LoginProvider")
++                    .HasColumnType("text")
++                    .HasColumnName("login_provider");
++
++                b.Property<string>("Name")
++                    .HasColumnType("text")
++                    .HasColumnName("name");
++
++                b.Property<string>("Value")
++                    .HasColumnType("text")
++                    .HasColumnName("value");
++
++                b.HasKey("UserId", "LoginProvider", "Name")
++                    .HasName("pk_asp_net_user_tokens");
++
++                b.ToTable("asp_net_user_tokens", "app");
++            });
++
++        modelBuilder.Entity("Api.Domain.Todos.TodoItem", b =>
++            {
++                b.HasOne("Api.Infrastructure.Identity.TodoIdentityUser", null)
++                    .WithMany()
++                    .HasForeignKey("CompletedByUserId")
++                    .OnDelete(DeleteBehavior.SetNull)
++                    .HasConstraintName("fk_todo_items_asp_net_users_completed_by_user_id");
++
++                b.HasOne("Api.Infrastructure.Identity.TodoIdentityUser", null)
++                    .WithMany()
++                    .HasForeignKey("DeletedByUserId")
++                    .OnDelete(DeleteBehavior.SetNull)
++                    .HasConstraintName("fk_todo_items_asp_net_users_deleted_by_user_id");
++
++                b.HasOne("Api.Infrastructure.Identity.TodoIdentityUser", null)
++                    .WithMany()
++                    .HasForeignKey("OwnerUserId")
++                    .OnDelete(DeleteBehavior.Restrict)
++                    .IsRequired()
++                    .HasConstraintName("fk_todo_items_asp_net_users_owner_user_id");
++            });
++
++        modelBuilder.Entity("Api.Infrastructure.Identity.UserSession", b =>
++            {
++                b.HasOne("Api.Infrastructure.Identity.TodoIdentityUser", "User")
++                    .WithMany()
++                    .HasForeignKey("UserId")
++                    .OnDelete(DeleteBehavior.Cascade)
++                    .IsRequired()
++                    .HasConstraintName("fk_user_sessions_users_user_id");
++
++                b.Navigation("User");
++            });
++
++        modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
++            {
++                b.HasOne("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", null)
++                    .WithMany()
++                    .HasForeignKey("RoleId")
++                    .OnDelete(DeleteBehavior.Cascade)
++                    .IsRequired()
++                    .HasConstraintName("fk_asp_net_role_claims_asp_net_roles_role_id");
++            });
++
++        modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<System.Guid>", b =>
++            {
++                b.HasOne("Api.Infrastructure.Identity.TodoIdentityUser", null)
++                    .WithMany()
++                    .HasForeignKey("UserId")
++                    .OnDelete(DeleteBehavior.Cascade)
++                    .IsRequired()
++                    .HasConstraintName("fk_asp_net_user_claims_asp_net_users_user_id");
++            });
++
++        modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserLogin<System.Guid>", b =>
++            {
++                b.HasOne("Api.Infrastructure.Identity.TodoIdentityUser", null)
++                    .WithMany()
++                    .HasForeignKey("UserId")
++                    .OnDelete(DeleteBehavior.Cascade)
++                    .IsRequired()
++                    .HasConstraintName("fk_asp_net_user_logins_asp_net_users_user_id");
++            });
++
++        modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserRole<System.Guid>", b =>
++            {
++                b.HasOne("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", null)
++                    .WithMany()
++                    .HasForeignKey("RoleId")
++                    .OnDelete(DeleteBehavior.Cascade)
++                    .IsRequired()
++                    .HasConstraintName("fk_asp_net_user_roles_asp_net_roles_role_id");
++
++                b.HasOne("Api.Infrastructure.Identity.TodoIdentityUser", null)
++                    .WithMany()
++                    .HasForeignKey("UserId")
++                    .OnDelete(DeleteBehavior.Cascade)
++                    .IsRequired()
++                    .HasConstraintName("fk_asp_net_user_roles_asp_net_users_user_id");
++            });
++
++        modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserToken<System.Guid>", b =>
++            {
++                b.HasOne("Api.Infrastructure.Identity.TodoIdentityUser", null)
++                    .WithMany()
++                    .HasForeignKey("UserId")
++                    .OnDelete(DeleteBehavior.Cascade)
++                    .IsRequired()
++                    .HasConstraintName("fk_asp_net_user_tokens_asp_net_users_user_id");
++            });
++#pragma warning restore 612, 618
++    }
++}
+diff --git a/src/Api/Infrastructure/Persistence/Migrations/20261201151220_InitialIdentityAndTodos.cs b/src/Api/Infrastructure/Persistence/Migrations/20261201151220_InitialIdentityAndTodos.cs
+new file mode 100644
+index 0000000..ea3ec12
+--- /dev/null
++++ b/src/Api/Infrastructure/Persistence/Migrations/20261201151220_InitialIdentityAndTodos.cs
+@@ -0,0 +1,396 @@
++using System;
++using Microsoft.EntityFrameworkCore.Migrations;
++using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
++
++#nullable disable
++
++namespace Api.Infrastructure.Persistence.Migrations;
++
++/// <inheritdoc />
++public partial class _20261201151220_InitialIdentityAndTodos : Migration
++{
++    /// <inheritdoc />
++    protected override void Up(MigrationBuilder migrationBuilder)
++    {
++        migrationBuilder.EnsureSchema(
++            name: "app");
++
++        migrationBuilder.CreateTable(
++            name: "asp_net_roles",
++            schema: "app",
++            columns: table => new
++            {
++                id = table.Column<Guid>(type: "uuid", nullable: false),
++                name = table.Column<string>(type: "character varying(256)", maxLength: 256, nullable: true),
++                normalized_name = table.Column<string>(type: "character varying(256)", maxLength: 256, nullable: true),
++                concurrency_stamp = table.Column<string>(type: "text", nullable: true)
++            },
++            constraints: table =>
++            {
++                table.PrimaryKey("pk_asp_net_roles", x => x.id);
++            });
++
++        migrationBuilder.CreateTable(
++            name: "asp_net_users",
++            schema: "app",
++            columns: table => new
++            {
++                id = table.Column<Guid>(type: "uuid", nullable: false),
++                display_name = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: false),
++                avatar_url = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true),
++                time_zone_id = table.Column<string>(type: "text", nullable: false, defaultValue: "UTC"),
++                locale = table.Column<string>(type: "text", nullable: false, defaultValue: "en"),
++                status = table.Column<string>(type: "text", nullable: false, defaultValue: "Active"),
++                disabled_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
++                disabled_reason = table.Column<string>(type: "text", nullable: true),
++                disabled_by_user_id = table.Column<Guid>(type: "uuid", nullable: true),
++                deletion_requested_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
++                created_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
++                updated_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
++                user_name = table.Column<string>(type: "character varying(256)", maxLength: 256, nullable: true),
++                normalized_user_name = table.Column<string>(type: "character varying(256)", maxLength: 256, nullable: true),
++                email = table.Column<string>(type: "character varying(256)", maxLength: 256, nullable: true),
++                normalized_email = table.Column<string>(type: "character varying(256)", maxLength: 256, nullable: true),
++                email_confirmed = table.Column<bool>(type: "boolean", nullable: false),
++                password_hash = table.Column<string>(type: "text", nullable: true),
++                security_stamp = table.Column<string>(type: "text", nullable: true),
++                concurrency_stamp = table.Column<string>(type: "text", nullable: true),
++                phone_number = table.Column<string>(type: "text", nullable: true),
++                phone_number_confirmed = table.Column<bool>(type: "boolean", nullable: false),
++                two_factor_enabled = table.Column<bool>(type: "boolean", nullable: false),
++                lockout_end = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
++                lockout_enabled = table.Column<bool>(type: "boolean", nullable: false),
++                access_failed_count = table.Column<int>(type: "integer", nullable: false)
++            },
++            constraints: table =>
++            {
++                table.PrimaryKey("pk_asp_net_users", x => x.id);
++            });
++
++        migrationBuilder.CreateTable(
++            name: "asp_net_role_claims",
++            schema: "app",
++            columns: table => new
++            {
++                id = table.Column<int>(type: "integer", nullable: false)
++                    .Annotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.IdentityByDefaultColumn),
++                role_id = table.Column<Guid>(type: "uuid", nullable: false),
++                claim_type = table.Column<string>(type: "text", nullable: true),
++                claim_value = table.Column<string>(type: "text", nullable: true)
++            },
++            constraints: table =>
++            {
++                table.PrimaryKey("pk_asp_net_role_claims", x => x.id);
++                table.ForeignKey(
++                    name: "fk_asp_net_role_claims_asp_net_roles_role_id",
++                    column: x => x.role_id,
++                    principalSchema: "app",
++                    principalTable: "asp_net_roles",
++                    principalColumn: "id",
++                    onDelete: ReferentialAction.Cascade);
++            });
++
++        migrationBuilder.CreateTable(
++            name: "asp_net_user_claims",
++            schema: "app",
++            columns: table => new
++            {
++                id = table.Column<int>(type: "integer", nullable: false)
++                    .Annotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.IdentityByDefaultColumn),
++                user_id = table.Column<Guid>(type: "uuid", nullable: false),
++                claim_type = table.Column<string>(type: "text", nullable: true),
++                claim_value = table.Column<string>(type: "text", nullable: true)
++            },
++            constraints: table =>
++            {
++                table.PrimaryKey("pk_asp_net_user_claims", x => x.id);
++                table.ForeignKey(
++                    name: "fk_asp_net_user_claims_asp_net_users_user_id",
++                    column: x => x.user_id,
++                    principalSchema: "app",
++                    principalTable: "asp_net_users",
++                    principalColumn: "id",
++                    onDelete: ReferentialAction.Cascade);
++            });
++
++        migrationBuilder.CreateTable(
++            name: "asp_net_user_logins",
++            schema: "app",
++            columns: table => new
++            {
++                login_provider = table.Column<string>(type: "text", nullable: false),
++                provider_key = table.Column<string>(type: "text", nullable: false),
++                provider_display_name = table.Column<string>(type: "text", nullable: true),
++                user_id = table.Column<Guid>(type: "uuid", nullable: false)
++            },
++            constraints: table =>
++            {
++                table.PrimaryKey("pk_asp_net_user_logins", x => new { x.login_provider, x.provider_key });
++                table.ForeignKey(
++                    name: "fk_asp_net_user_logins_asp_net_users_user_id",
++                    column: x => x.user_id,
++                    principalSchema: "app",
++                    principalTable: "asp_net_users",
++                    principalColumn: "id",
++                    onDelete: ReferentialAction.Cascade);
++            });
++
++        migrationBuilder.CreateTable(
++            name: "asp_net_user_roles",
++            schema: "app",
++            columns: table => new
++            {
++                user_id = table.Column<Guid>(type: "uuid", nullable: false),
++                role_id = table.Column<Guid>(type: "uuid", nullable: false)
++            },
++            constraints: table =>
++            {
++                table.PrimaryKey("pk_asp_net_user_roles", x => new { x.user_id, x.role_id });
++                table.ForeignKey(
++                    name: "fk_asp_net_user_roles_asp_net_roles_role_id",
++                    column: x => x.role_id,
++                    principalSchema: "app",
++                    principalTable: "asp_net_roles",
++                    principalColumn: "id",
++                    onDelete: ReferentialAction.Cascade);
++                table.ForeignKey(
++                    name: "fk_asp_net_user_roles_asp_net_users_user_id",
++                    column: x => x.user_id,
++                    principalSchema: "app",
++                    principalTable: "asp_net_users",
++                    principalColumn: "id",
++                    onDelete: ReferentialAction.Cascade);
++            });
++
++        migrationBuilder.CreateTable(
++            name: "asp_net_user_tokens",
++            schema: "app",
++            columns: table => new
++            {
++                user_id = table.Column<Guid>(type: "uuid", nullable: false),
++                login_provider = table.Column<string>(type: "text", nullable: false),
++                name = table.Column<string>(type: "text", nullable: false),
++                value = table.Column<string>(type: "text", nullable: true)
++            },
++            constraints: table =>
++            {
++                table.PrimaryKey("pk_asp_net_user_tokens", x => new { x.user_id, x.login_provider, x.name });
++                table.ForeignKey(
++                    name: "fk_asp_net_user_tokens_asp_net_users_user_id",
++                    column: x => x.user_id,
++                    principalSchema: "app",
++                    principalTable: "asp_net_users",
++                    principalColumn: "id",
++                    onDelete: ReferentialAction.Cascade);
++            });
++
++        migrationBuilder.CreateTable(
++            name: "todo_items",
++            schema: "app",
++            columns: table => new
++            {
++                id = table.Column<Guid>(type: "uuid", nullable: false),
++                owner_user_id = table.Column<Guid>(type: "uuid", nullable: false),
++                workspace_id = table.Column<Guid>(type: "uuid", nullable: true),
++                category_id = table.Column<Guid>(type: "uuid", nullable: true),
++                title = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: false),
++                description = table.Column<string>(type: "character varying(10000)", maxLength: 10000, nullable: true),
++                priority = table.Column<string>(type: "text", nullable: false),
++                status = table.Column<string>(type: "text", nullable: false),
++                due_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
++                completed_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
++                completed_by_user_id = table.Column<Guid>(type: "uuid", nullable: true),
++                archived_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
++                deleted_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
++                deleted_by_user_id = table.Column<Guid>(type: "uuid", nullable: true),
++                created_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
++                updated_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
++                xmin = table.Column<uint>(type: "xid", rowVersion: true, nullable: false)
++            },
++            constraints: table =>
++            {
++                table.PrimaryKey("pk_todo_items", x => x.id);
++                table.CheckConstraint("ck_todo_completion", "(status = 'Completed' AND completed_at IS NOT NULL) OR (status <> 'Completed' AND completed_at IS NULL)");
++                table.CheckConstraint("ck_todo_desc", "description IS NULL OR char_length(description) <= 10000");
++                table.CheckConstraint("ck_todo_priority", "priority IN ('Low','Medium','High','Urgent')");
++                table.CheckConstraint("ck_todo_status", "status IN ('Pending','InProgress','Completed')");
++                table.CheckConstraint("ck_todo_title", "char_length(title) BETWEEN 1 AND 200");
++                table.ForeignKey(
++                    name: "fk_todo_items_asp_net_users_completed_by_user_id",
++                    column: x => x.completed_by_user_id,
++                    principalSchema: "app",
++                    principalTable: "asp_net_users",
++                    principalColumn: "id",
++                    onDelete: ReferentialAction.SetNull);
++                table.ForeignKey(
++                    name: "fk_todo_items_asp_net_users_deleted_by_user_id",
++                    column: x => x.deleted_by_user_id,
++                    principalSchema: "app",
++                    principalTable: "asp_net_users",
++                    principalColumn: "id",
++                    onDelete: ReferentialAction.SetNull);
++                table.ForeignKey(
++                    name: "fk_todo_items_asp_net_users_owner_user_id",
++                    column: x => x.owner_user_id,
++                    principalSchema: "app",
++                    principalTable: "asp_net_users",
++                    principalColumn: "id",
++                    onDelete: ReferentialAction.Restrict);
++            });
++
++        migrationBuilder.CreateTable(
++            name: "user_sessions",
++            schema: "app",
++            columns: table => new
++            {
++                id = table.Column<Guid>(type: "uuid", nullable: false),
++                user_id = table.Column<Guid>(type: "uuid", nullable: false),
++                created_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
++                last_seen_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
++                expires_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
++                revoked_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
++                revoked_reason = table.Column<string>(type: "text", nullable: true),
++                ip_address = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: true),
++                user_agent = table.Column<string>(type: "character varying(400)", maxLength: 400, nullable: true),
++                is_persistent = table.Column<bool>(type: "boolean", nullable: false)
++            },
++            constraints: table =>
++            {
++                table.PrimaryKey("pk_user_sessions", x => x.id);
++                table.ForeignKey(
++                    name: "fk_user_sessions_users_user_id",
++                    column: x => x.user_id,
++                    principalSchema: "app",
++                    principalTable: "asp_net_users",
++                    principalColumn: "id",
++                    onDelete: ReferentialAction.Cascade);
++            });
++
++        migrationBuilder.CreateIndex(
++            name: "ix_asp_net_role_claims_role_id",
++            schema: "app",
++            table: "asp_net_role_claims",
++            column: "role_id");
++
++        migrationBuilder.CreateIndex(
++            name: "RoleNameIndex",
++            schema: "app",
++            table: "asp_net_roles",
++            column: "normalized_name",
++            unique: true);
++
++        migrationBuilder.CreateIndex(
++            name: "ix_asp_net_user_claims_user_id",
++            schema: "app",
++            table: "asp_net_user_claims",
++            column: "user_id");
++
++        migrationBuilder.CreateIndex(
++            name: "ix_asp_net_user_logins_user_id",
++            schema: "app",
++            table: "asp_net_user_logins",
++            column: "user_id");
++
++        migrationBuilder.CreateIndex(
++            name: "ix_asp_net_user_roles_role_id",
++            schema: "app",
++            table: "asp_net_user_roles",
++            column: "role_id");
++
++        migrationBuilder.CreateIndex(
++            name: "EmailIndex",
++            schema: "app",
++            table: "asp_net_users",
++            column: "normalized_email");
++
++        migrationBuilder.CreateIndex(
++            name: "UserNameIndex",
++            schema: "app",
++            table: "asp_net_users",
++            column: "normalized_user_name",
++            unique: true);
++
++        migrationBuilder.CreateIndex(
++            name: "ix_todo_completed",
++            schema: "app",
++            table: "todo_items",
++            columns: new[] { "owner_user_id", "completed_at" });
++
++        migrationBuilder.CreateIndex(
++            name: "ix_todo_deleted",
++            schema: "app",
++            table: "todo_items",
++            columns: new[] { "owner_user_id", "deleted_at" });
++
++        migrationBuilder.CreateIndex(
++            name: "ix_todo_due",
++            schema: "app",
++            table: "todo_items",
++            column: "due_at");
++
++        migrationBuilder.CreateIndex(
++            name: "ix_todo_items_completed_by_user_id",
++            schema: "app",
++            table: "todo_items",
++            column: "completed_by_user_id");
++
++        migrationBuilder.CreateIndex(
++            name: "ix_todo_items_deleted_by_user_id",
++            schema: "app",
++            table: "todo_items",
++            column: "deleted_by_user_id");
++
++        migrationBuilder.CreateIndex(
++            name: "ix_todo_personal",
++            schema: "app",
++            table: "todo_items",
++            columns: new[] { "owner_user_id", "status", "due_at" });
++
++        migrationBuilder.CreateIndex(
++            name: "ix_user_sessions_active",
++            schema: "app",
++            table: "user_sessions",
++            column: "user_id",
++            filter: "revoked_at IS NULL");
++    }
++
++    /// <inheritdoc />
++    protected override void Down(MigrationBuilder migrationBuilder)
++    {
++        migrationBuilder.DropTable(
++            name: "asp_net_role_claims",
++            schema: "app");
++
++        migrationBuilder.DropTable(
++            name: "asp_net_user_claims",
++            schema: "app");
++
++        migrationBuilder.DropTable(
++            name: "asp_net_user_logins",
++            schema: "app");
++
++        migrationBuilder.DropTable(
++            name: "asp_net_user_roles",
++            schema: "app");
++
++        migrationBuilder.DropTable(
++            name: "asp_net_user_tokens",
++            schema: "app");
++
++        migrationBuilder.DropTable(
++            name: "todo_items",
++            schema: "app");
++
++        migrationBuilder.DropTable(
++            name: "user_sessions",
++            schema: "app");
++
++        migrationBuilder.DropTable(
++            name: "asp_net_roles",
++            schema: "app");
++
++        migrationBuilder.DropTable(
++            name: "asp_net_users",
++            schema: "app");
++    }
++}
+diff --git a/src/Api/Infrastructure/Persistence/Migrations/AppDbContextModelSnapshot.cs b/src/Api/Infrastructure/Persistence/Migrations/AppDbContextModelSnapshot.cs
+new file mode 100644
+index 0000000..7000bf4
+--- /dev/null
++++ b/src/Api/Infrastructure/Persistence/Migrations/AppDbContextModelSnapshot.cs
+@@ -0,0 +1,590 @@
++// <auto-generated />
++using System;
++using Api.Infrastructure.Persistence;
++using Microsoft.EntityFrameworkCore;
++using Microsoft.EntityFrameworkCore.Infrastructure;
++using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
++using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
++
++#nullable disable
++
++namespace Api.Infrastructure.Persistence.Migrations;
++
++[DbContext(typeof(AppDbContext))]
++partial class AppDbContextModelSnapshot : ModelSnapshot
++{
++    // If you encounter a merge conflict in the line below, it means you need to
++    // discard one of the migration branches and recreate its migrations on top of
++    // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
++    public override string LastMigrationId => "20261201151220_InitialIdentityAndTodos";
++
++    protected override void BuildModel(ModelBuilder modelBuilder)
++    {
++#pragma warning disable 612, 618
++        modelBuilder
++            .HasDefaultSchema("app")
++            .HasAnnotation("ProductVersion", "11.0.0")
++            .HasAnnotation("Relational:MaxIdentifierLength", 63);
++
++        NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
++
++        modelBuilder.Entity("Api.Domain.Todos.TodoItem", b =>
++            {
++                b.Property<Guid>("Id")
++                    .ValueGeneratedOnAdd()
++                    .HasColumnType("uuid")
++                    .HasColumnName("id");
++
++                b.Property<DateTimeOffset?>("ArchivedAt")
++                    .HasColumnType("timestamp with time zone")
++                    .HasColumnName("archived_at");
++
++                b.Property<Guid?>("CategoryId")
++                    .HasColumnType("uuid")
++                    .HasColumnName("category_id");
++
++                b.Property<DateTimeOffset?>("CompletedAt")
++                    .HasColumnType("timestamp with time zone")
++                    .HasColumnName("completed_at");
++
++                b.Property<Guid?>("CompletedByUserId")
++                    .HasColumnType("uuid")
++                    .HasColumnName("completed_by_user_id");
++
++                b.Property<DateTimeOffset>("CreatedAt")
++                    .HasColumnType("timestamp with time zone")
++                    .HasColumnName("created_at");
++
++                b.Property<DateTimeOffset?>("DeletedAt")
++                    .HasColumnType("timestamp with time zone")
++                    .HasColumnName("deleted_at");
++
++                b.Property<Guid?>("DeletedByUserId")
++                    .HasColumnType("uuid")
++                    .HasColumnName("deleted_by_user_id");
++
++                b.Property<string>("Description")
++                    .HasMaxLength(10000)
++                    .HasColumnType("character varying(10000)")
++                    .HasColumnName("description");
++
++                b.Property<DateTimeOffset?>("DueAt")
++                    .HasColumnType("timestamp with time zone")
++                    .HasColumnName("due_at");
++
++                b.Property<Guid>("OwnerUserId")
++                    .HasColumnType("uuid")
++                    .HasColumnName("owner_user_id");
++
++                b.Property<string>("Priority")
++                    .IsRequired()
++                    .HasColumnType("text")
++                    .HasColumnName("priority");
++
++                b.Property<string>("Status")
++                    .IsRequired()
++                    .HasColumnType("text")
++                    .HasColumnName("status");
++
++                b.Property<string>("Title")
++                    .IsRequired()
++                    .HasMaxLength(200)
++                    .HasColumnType("character varying(200)")
++                    .HasColumnName("title");
++
++                b.Property<DateTimeOffset>("UpdatedAt")
++                    .HasColumnType("timestamp with time zone")
++                    .HasColumnName("updated_at");
++
++                b.Property<uint>("Version")
++                    .IsConcurrencyToken()
++                    .ValueGeneratedOnAddOrUpdate()
++                    .HasColumnType("xid")
++                    .HasColumnName("xmin");
++
++                b.Property<Guid?>("WorkspaceId")
++                    .HasColumnType("uuid")
++                    .HasColumnName("workspace_id");
++
++                b.HasKey("Id")
++                    .HasName("pk_todo_items");
++
++                b.HasIndex("CompletedByUserId")
++                    .HasDatabaseName("ix_todo_items_completed_by_user_id");
++
++                b.HasIndex("DeletedByUserId")
++                    .HasDatabaseName("ix_todo_items_deleted_by_user_id");
++
++                b.HasIndex("DueAt")
++                    .HasDatabaseName("ix_todo_due");
++
++                b.HasIndex("OwnerUserId", "CompletedAt")
++                    .HasDatabaseName("ix_todo_completed");
++
++                b.HasIndex("OwnerUserId", "DeletedAt")
++                    .HasDatabaseName("ix_todo_deleted");
++
++                b.HasIndex("OwnerUserId", "Status", "DueAt")
++                    .HasDatabaseName("ix_todo_personal");
++
++                b.ToTable("todo_items", "app", t =>
++                    {
++                        t.HasCheckConstraint("ck_todo_completion", "(status = 'Completed' AND completed_at IS NOT NULL) OR (status <> 'Completed' AND completed_at IS NULL)");
++
++                        t.HasCheckConstraint("ck_todo_desc", "description IS NULL OR char_length(description) <= 10000");
++
++                        t.HasCheckConstraint("ck_todo_priority", "priority IN ('Low','Medium','High','Urgent')");
++
++                        t.HasCheckConstraint("ck_todo_status", "status IN ('Pending','InProgress','Completed')");
++
++                        t.HasCheckConstraint("ck_todo_title", "char_length(title) BETWEEN 1 AND 200");
++                    });
++            });
++
++        modelBuilder.Entity("Api.Infrastructure.Identity.TodoIdentityUser", b =>
++            {
++                b.Property<Guid>("Id")
++                    .ValueGeneratedOnAdd()
++                    .HasColumnType("uuid")
++                    .HasColumnName("id");
++
++                b.Property<int>("AccessFailedCount")
++                    .HasColumnType("integer")
++                    .HasColumnName("access_failed_count");
++
++                b.Property<string>("AvatarUrl")
++                    .HasMaxLength(500)
++                    .HasColumnType("character varying(500)")
++                    .HasColumnName("avatar_url");
++
++                b.Property<string>("ConcurrencyStamp")
++                    .IsConcurrencyToken()
++                    .HasColumnType("text")
++                    .HasColumnName("concurrency_stamp");
++
++                b.Property<DateTimeOffset>("CreatedAt")
++                    .HasColumnType("timestamp with time zone")
++                    .HasColumnName("created_at");
++
++                b.Property<DateTimeOffset?>("DeletionRequestedAt")
++                    .HasColumnType("timestamp with time zone")
++                    .HasColumnName("deletion_requested_at");
++
++                b.Property<DateTimeOffset?>("DisabledAt")
++                    .HasColumnType("timestamp with time zone")
++                    .HasColumnName("disabled_at");
++
++                b.Property<Guid?>("DisabledByUserId")
++                    .HasColumnType("uuid")
++                    .HasColumnName("disabled_by_user_id");
++
++                b.Property<string>("DisabledReason")
++                    .HasColumnType("text")
++                    .HasColumnName("disabled_reason");
++
++                b.Property<string>("DisplayName")
++                    .IsRequired()
++                    .HasMaxLength(100)
++                    .HasColumnType("character varying(100)")
++                    .HasColumnName("display_name");
++
++                b.Property<string>("Email")
++                    .HasMaxLength(256)
++                    .HasColumnType("character varying(256)")
++                    .HasColumnName("email");
++
++                b.Property<bool>("EmailConfirmed")
++                    .HasColumnType("boolean")
++                    .HasColumnName("email_confirmed");
++
++                b.Property<string>("Locale")
++                    .IsRequired()
++                    .ValueGeneratedOnAdd()
++                    .HasColumnType("text")
++                    .HasDefaultValue("en")
++                    .HasColumnName("locale");
++
++                b.Property<bool>("LockoutEnabled")
++                    .HasColumnType("boolean")
++                    .HasColumnName("lockout_enabled");
++
++                b.Property<DateTimeOffset?>("LockoutEnd")
++                    .HasColumnType("timestamp with time zone")
++                    .HasColumnName("lockout_end");
++
++                b.Property<string>("NormalizedEmail")
++                    .HasMaxLength(256)
++                    .HasColumnType("character varying(256)")
++                    .HasColumnName("normalized_email");
++
++                b.Property<string>("NormalizedUserName")
++                    .HasMaxLength(256)
++                    .HasColumnType("character varying(256)")
++                    .HasColumnName("normalized_user_name");
++
++                b.Property<string>("PasswordHash")
++                    .HasColumnType("text")
++                    .HasColumnName("password_hash");
++
++                b.Property<string>("PhoneNumber")
++                    .HasColumnType("text")
++                    .HasColumnName("phone_number");
++
++                b.Property<bool>("PhoneNumberConfirmed")
++                    .HasColumnType("boolean")
++                    .HasColumnName("phone_number_confirmed");
++
++                b.Property<string>("SecurityStamp")
++                    .HasColumnType("text")
++                    .HasColumnName("security_stamp");
++
++                b.Property<string>("Status")
++                    .IsRequired()
++                    .ValueGeneratedOnAdd()
++                    .HasColumnType("text")
++                    .HasDefaultValue("Active")
++                    .HasColumnName("status");
++
++                b.Property<string>("TimeZoneId")
++                    .IsRequired()
++                    .ValueGeneratedOnAdd()
++                    .HasColumnType("text")
++                    .HasDefaultValue("UTC")
++                    .HasColumnName("time_zone_id");
++
++                b.Property<bool>("TwoFactorEnabled")
++                    .HasColumnType("boolean")
++                    .HasColumnName("two_factor_enabled");
++
++                b.Property<DateTimeOffset>("UpdatedAt")
++                    .HasColumnType("timestamp with time zone")
++                    .HasColumnName("updated_at");
++
++                b.Property<string>("UserName")
++                    .HasMaxLength(256)
++                    .HasColumnType("character varying(256)")
++                    .HasColumnName("user_name");
++
++                b.HasKey("Id")
++                    .HasName("pk_asp_net_users");
++
++                b.HasIndex("NormalizedEmail")
++                    .HasDatabaseName("EmailIndex");
++
++                b.HasIndex("NormalizedUserName")
++                    .IsUnique()
++                    .HasDatabaseName("UserNameIndex");
++
++                b.ToTable("asp_net_users", "app");
++            });
++
++        modelBuilder.Entity("Api.Infrastructure.Identity.UserSession", b =>
++            {
++                b.Property<Guid>("Id")
++                    .ValueGeneratedOnAdd()
++                    .HasColumnType("uuid")
++                    .HasColumnName("id");
++
++                b.Property<DateTimeOffset>("CreatedAt")
++                    .HasColumnType("timestamp with time zone")
++                    .HasColumnName("created_at");
++
++                b.Property<DateTimeOffset>("ExpiresAt")
++                    .HasColumnType("timestamp with time zone")
++                    .HasColumnName("expires_at");
++
++                b.Property<string>("IpAddress")
++                    .HasMaxLength(64)
++                    .HasColumnType("character varying(64)")
++                    .HasColumnName("ip_address");
++
++                b.Property<bool>("IsPersistent")
++                    .HasColumnType("boolean")
++                    .HasColumnName("is_persistent");
++
++                b.Property<DateTimeOffset>("LastSeenAt")
++                    .HasColumnType("timestamp with time zone")
++                    .HasColumnName("last_seen_at");
++
++                b.Property<DateTimeOffset?>("RevokedAt")
++                    .HasColumnType("timestamp with time zone")
++                    .HasColumnName("revoked_at");
++
++                b.Property<string>("RevokedReason")
++                    .HasColumnType("text")
++                    .HasColumnName("revoked_reason");
++
++                b.Property<string>("UserAgent")
++                    .HasMaxLength(400)
++                    .HasColumnType("character varying(400)")
++                    .HasColumnName("user_agent");
++
++                b.Property<Guid>("UserId")
++                    .HasColumnType("uuid")
++                    .HasColumnName("user_id");
++
++                b.HasKey("Id")
++                    .HasName("pk_user_sessions");
++
++                b.HasIndex("UserId")
++                    .HasDatabaseName("ix_user_sessions_active")
++                    .HasFilter("revoked_at IS NULL");
++
++                b.ToTable("user_sessions", "app");
++            });
++
++        modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", b =>
++            {
++                b.Property<Guid>("Id")
++                    .ValueGeneratedOnAdd()
++                    .HasColumnType("uuid")
++                    .HasColumnName("id");
++
++                b.Property<string>("ConcurrencyStamp")
++                    .IsConcurrencyToken()
++                    .HasColumnType("text")
++                    .HasColumnName("concurrency_stamp");
++
++                b.Property<string>("Name")
++                    .HasMaxLength(256)
++                    .HasColumnType("character varying(256)")
++                    .HasColumnName("name");
++
++                b.Property<string>("NormalizedName")
++                    .HasMaxLength(256)
++                    .HasColumnType("character varying(256)")
++                    .HasColumnName("normalized_name");
++
++                b.HasKey("Id")
++                    .HasName("pk_asp_net_roles");
++
++                b.HasIndex("NormalizedName")
++                    .IsUnique()
++                    .HasDatabaseName("RoleNameIndex");
++
++                b.ToTable("asp_net_roles", "app");
++            });
++
++        modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
++            {
++                var id = b.Property<int>("Id")
++                    .ValueGeneratedOnAdd()
++                    .HasColumnType("integer")
++                    .HasColumnName("id");
++
++                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
++
++                b.Property<string>("ClaimType")
++                    .HasColumnType("text")
++                    .HasColumnName("claim_type");
++
++                b.Property<string>("ClaimValue")
++                    .HasColumnType("text")
++                    .HasColumnName("claim_value");
++
++                b.Property<Guid>("RoleId")
++                    .HasColumnType("uuid")
++                    .HasColumnName("role_id");
++
++                b.HasKey("Id")
++                    .HasName("pk_asp_net_role_claims");
++
++                b.HasIndex("RoleId")
++                    .HasDatabaseName("ix_asp_net_role_claims_role_id");
++
++                b.ToTable("asp_net_role_claims", "app");
++            });
++
++        modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<System.Guid>", b =>
++            {
++                var id = b.Property<int>("Id")
++                    .ValueGeneratedOnAdd()
++                    .HasColumnType("integer")
++                    .HasColumnName("id");
++
++                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
++
++                b.Property<string>("ClaimType")
++                    .HasColumnType("text")
++                    .HasColumnName("claim_type");
++
++                b.Property<string>("ClaimValue")
++                    .HasColumnType("text")
++                    .HasColumnName("claim_value");
++
++                b.Property<Guid>("UserId")
++                    .HasColumnType("uuid")
++                    .HasColumnName("user_id");
++
++                b.HasKey("Id")
++                    .HasName("pk_asp_net_user_claims");
++
++                b.HasIndex("UserId")
++                    .HasDatabaseName("ix_asp_net_user_claims_user_id");
++
++                b.ToTable("asp_net_user_claims", "app");
++            });
++
++        modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserLogin<System.Guid>", b =>
++            {
++                b.Property<string>("LoginProvider")
++                    .HasColumnType("text")
++                    .HasColumnName("login_provider");
++
++                b.Property<string>("ProviderKey")
++                    .HasColumnType("text")
++                    .HasColumnName("provider_key");
++
++                b.Property<string>("ProviderDisplayName")
++                    .HasColumnType("text")
++                    .HasColumnName("provider_display_name");
++
++                b.Property<Guid>("UserId")
++                    .HasColumnType("uuid")
++                    .HasColumnName("user_id");
++
++                b.HasKey("LoginProvider", "ProviderKey")
++                    .HasName("pk_asp_net_user_logins");
++
++                b.HasIndex("UserId")
++                    .HasDatabaseName("ix_asp_net_user_logins_user_id");
++
++                b.ToTable("asp_net_user_logins", "app");
++            });
++
++        modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserRole<System.Guid>", b =>
++            {
++                b.Property<Guid>("UserId")
++                    .HasColumnType("uuid")
++                    .HasColumnName("user_id");
++
++                b.Property<Guid>("RoleId")
++                    .HasColumnType("uuid")
++                    .HasColumnName("role_id");
++
++                b.HasKey("UserId", "RoleId")
++                    .HasName("pk_asp_net_user_roles");
++
++                b.HasIndex("RoleId")
++                    .HasDatabaseName("ix_asp_net_user_roles_role_id");
++
++                b.ToTable("asp_net_user_roles", "app");
++            });
++
++        modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserToken<System.Guid>", b =>
++            {
++                b.Property<Guid>("UserId")
++                    .HasColumnType("uuid")
++                    .HasColumnName("user_id");
++
++                b.Property<string>("LoginProvider")
++                    .HasColumnType("text")
++                    .HasColumnName("login_provider");
++
++                b.Property<string>("Name")
++                    .HasColumnType("text")
++                    .HasColumnName("name");
++
++                b.Property<string>("Value")
++                    .HasColumnType("text")
++                    .HasColumnName("value");
++
++                b.HasKey("UserId", "LoginProvider", "Name")
++                    .HasName("pk_asp_net_user_tokens");
++
++                b.ToTable("asp_net_user_tokens", "app");
++            });
++
++        modelBuilder.Entity("Api.Domain.Todos.TodoItem", b =>
++            {
++                b.HasOne("Api.Infrastructure.Identity.TodoIdentityUser", null)
++                    .WithMany()
++                    .HasForeignKey("CompletedByUserId")
++                    .OnDelete(DeleteBehavior.SetNull)
++                    .HasConstraintName("fk_todo_items_asp_net_users_completed_by_user_id");
++
++                b.HasOne("Api.Infrastructure.Identity.TodoIdentityUser", null)
++                    .WithMany()
++                    .HasForeignKey("DeletedByUserId")
++                    .OnDelete(DeleteBehavior.SetNull)
++                    .HasConstraintName("fk_todo_items_asp_net_users_deleted_by_user_id");
++
++                b.HasOne("Api.Infrastructure.Identity.TodoIdentityUser", null)
++                    .WithMany()
++                    .HasForeignKey("OwnerUserId")
++                    .OnDelete(DeleteBehavior.Restrict)
++                    .IsRequired()
++                    .HasConstraintName("fk_todo_items_asp_net_users_owner_user_id");
++            });
++
++        modelBuilder.Entity("Api.Infrastructure.Identity.UserSession", b =>
++            {
++                b.HasOne("Api.Infrastructure.Identity.TodoIdentityUser", "User")
++                    .WithMany()
++                    .HasForeignKey("UserId")
++                    .OnDelete(DeleteBehavior.Cascade)
++                    .IsRequired()
++                    .HasConstraintName("fk_user_sessions_users_user_id");
++
++                b.Navigation("User");
++            });
++
++        modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
++            {
++                b.HasOne("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", null)
++                    .WithMany()
++                    .HasForeignKey("RoleId")
++                    .OnDelete(DeleteBehavior.Cascade)
++                    .IsRequired()
++                    .HasConstraintName("fk_asp_net_role_claims_asp_net_roles_role_id");
++            });
++
++        modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<System.Guid>", b =>
++            {
++                b.HasOne("Api.Infrastructure.Identity.TodoIdentityUser", null)
++                    .WithMany()
++                    .HasForeignKey("UserId")
++                    .OnDelete(DeleteBehavior.Cascade)
++                    .IsRequired()
++                    .HasConstraintName("fk_asp_net_user_claims_asp_net_users_user_id");
++            });
++
++        modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserLogin<System.Guid>", b =>
++            {
++                b.HasOne("Api.Infrastructure.Identity.TodoIdentityUser", null)
++                    .WithMany()
++                    .HasForeignKey("UserId")
++                    .OnDelete(DeleteBehavior.Cascade)
++                    .IsRequired()
++                    .HasConstraintName("fk_asp_net_user_logins_asp_net_users_user_id");
++            });
++
++        modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserRole<System.Guid>", b =>
++            {
++                b.HasOne("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", null)
++                    .WithMany()
++                    .HasForeignKey("RoleId")
++                    .OnDelete(DeleteBehavior.Cascade)
++                    .IsRequired()
++                    .HasConstraintName("fk_asp_net_user_roles_asp_net_roles_role_id");
++
++                b.HasOne("Api.Infrastructure.Identity.TodoIdentityUser", null)
++                    .WithMany()
++                    .HasForeignKey("UserId")
++                    .OnDelete(DeleteBehavior.Cascade)
++                    .IsRequired()
++                    .HasConstraintName("fk_asp_net_user_roles_asp_net_users_user_id");
++            });
++
++        modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserToken<System.Guid>", b =>
++            {
++                b.HasOne("Api.Infrastructure.Identity.TodoIdentityUser", null)
++                    .WithMany()
++                    .HasForeignKey("UserId")
++                    .OnDelete(DeleteBehavior.Cascade)
++                    .IsRequired()
++                    .HasConstraintName("fk_asp_net_user_tokens_asp_net_users_user_id");
++            });
++#pragma warning restore 612, 618
++    }
++}
+diff --git a/src/Api/Infrastructure/Persistence/TodoDbContextFactory.cs b/src/Api/Infrastructure/Persistence/TodoDbContextFactory.cs
+new file mode 100644
+index 0000000..05a1fce
+--- /dev/null
++++ b/src/Api/Infrastructure/Persistence/TodoDbContextFactory.cs
+@@ -0,0 +1,18 @@
++using Microsoft.EntityFrameworkCore;
++using Microsoft.EntityFrameworkCore.Design;
++
++namespace Api.Infrastructure.Persistence;
++
++public sealed class TodoDbContextFactory : IDesignTimeDbContextFactory<AppDbContext>
++{
++    public AppDbContext CreateDbContext(string[] args)
++    {
++        var connectionString = Environment.GetEnvironmentVariable("ConnectionStrings__todo-db")
++            ?? "Host=localhost;Database=todo;Username=postgres;Password=postgres";
++        var options = new DbContextOptionsBuilder<AppDbContext>()
++            .UseNpgsql(connectionString)
++            .UseSnakeCaseNamingConvention()
++            .Options;
++        return new AppDbContext(options);
++    }
++}
+diff --git a/src/Api/Program.cs b/src/Api/Program.cs
+index 7cad4e5..5811c7d 100644
+--- a/src/Api/Program.cs
++++ b/src/Api/Program.cs
+@@ -1,27 +1,32 @@
+ using ServiceDefaults;
+ 
+ using Api.Common.Http;
+ using Api.Infrastructure.Security;
+ using Api.Services;
++using Api.Infrastructure.Persistence;
++using Microsoft.EntityFrameworkCore;
+ 
+ var builder = WebApplication.CreateBuilder(args);
+ 
+ builder.AddServiceDefaults();
+ builder.Services.AddOpenApi();
+ builder.Services.AddAntiforgery();
+ builder.Services.AddHttpContextAccessor();
+ builder.Services.AddScoped<ICurrentUser, CurrentUser>();
++builder.Services.AddDbContext<AppDbContext>(options =>
++    options.UseNpgsql(builder.Configuration.GetConnectionString("todo-db"))
++        .UseSnakeCaseNamingConvention());
+ builder.Services.AddEndpoints();
+ 
+ var app = builder.Build();
+ 
+ if (app.Environment.IsDevelopment())
+ {
+     app.MapOpenApi();
+ }
+ 
+ app.UseHttpsRedirection();
+ app.MapDefaultEndpoints();
+ app.MapEndpoints();
+ 
+ app.Run();
+diff --git a/tests/Integration/Fixtures/PostgresApiFixture.cs b/tests/Integration/Fixtures/PostgresApiFixture.cs
+new file mode 100644
+index 0000000..1d8df4c
+--- /dev/null
++++ b/tests/Integration/Fixtures/PostgresApiFixture.cs
+@@ -0,0 +1,59 @@
++using Microsoft.EntityFrameworkCore;
++using Npgsql;
++using Respawn;
++using Testcontainers.PostgreSql;
++using Xunit;
++using Api.Infrastructure.Persistence;
++
++namespace Integration.Fixtures;
++
++public sealed class PostgresApiFixture : IAsyncLifetime
++{
++    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder("postgres:17-alpine")
++        .WithDatabase("todo")
++        .WithUsername("postgres")
++        .WithPassword("postgres")
++        .Build();
++
++    private Respawner? _respawner;
++
++    public string ConnectionString => _container.GetConnectionString();
++    public AppDbContext CreateContext()
++    {
++        var options = new DbContextOptionsBuilder<AppDbContext>()
++            .UseNpgsql(ConnectionString)
++            .UseSnakeCaseNamingConvention()
++            .Options;
++        return new AppDbContext(options);
++    }
++
++    public async ValueTask InitializeAsync()
++    {
++        await _container.StartAsync();
++        await using var db = CreateContext();
++        await db.Database.MigrateAsync();
++        await using var connection = new NpgsqlConnection(ConnectionString);
++        await connection.OpenAsync();
++        _respawner = await Respawner.CreateAsync(connection, new RespawnerOptions
++        {
++            DbAdapter = DbAdapter.Postgres,
++            SchemasToInclude = ["app"]
++        });
++    }
++
++    public async ValueTask DisposeAsync()
++    {
++        await _container.DisposeAsync();
++    }
++
++    public async Task ResetAsync(CancellationToken cancellationToken = default)
++    {
++        if (_respawner is null) throw new InvalidOperationException("Fixture has not been initialized.");
++        await using var connection = new NpgsqlConnection(ConnectionString);
++        await connection.OpenAsync();
++        await _respawner.ResetAsync(connection);
++    }
++}
++
++[CollectionDefinition("Postgres")]
++public sealed class PostgresCollection : ICollectionFixture<PostgresApiFixture>;
+diff --git a/tests/Integration/Fixtures/PostgresFixtureSmokeTests.cs b/tests/Integration/Fixtures/PostgresFixtureSmokeTests.cs
+new file mode 100644
+index 0000000..b78a33f
+--- /dev/null
++++ b/tests/Integration/Fixtures/PostgresFixtureSmokeTests.cs
+@@ -0,0 +1,21 @@
++using Microsoft.EntityFrameworkCore;
++using Xunit;
++
++namespace Integration.Fixtures;
++
++[Collection("Postgres")]
++public sealed class PostgresFixtureSmokeTests(PostgresApiFixture fixture)
++{
++    [Fact]
++    public async Task PostgresFixtureSmoke()
++    {
++        await fixture.ResetAsync(TestContext.Current.CancellationToken);
++        await using var db = fixture.CreateContext();
++
++        var cancellationToken = TestContext.Current.CancellationToken;
++        Assert.True(await db.Database.CanConnectAsync(cancellationToken));
++        var migrations = await db.Database.GetAppliedMigrationsAsync(cancellationToken);
++        Assert.NotEmpty(migrations);
++        Assert.Contains("20261201150824_InitialIdentityAndTodos", migrations);
++    }
++}
+diff --git a/tests/Unit/Domain/TodoItemTests.cs b/tests/Unit/Domain/TodoItemTests.cs
+new file mode 100644
+index 0000000..3bb5a00
+--- /dev/null
++++ b/tests/Unit/Domain/TodoItemTests.cs
+@@ -0,0 +1,116 @@
++using Api.Common.Results;
++using Api.Domain.Todos;
++using Xunit;
++
++namespace Api.Unit.Domain;
++
++public sealed class TodoItemTests
++{
++    private static readonly Guid OwnerId = Guid.Parse("0199a7de-8db7-7e4f-ae13-1f0c6e3a1a11");
++    private static readonly DateTimeOffset Now = new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
++
++    [Theory]
++    [InlineData("")]
++    [InlineData("   ")]
++    public void CreateRejectsInvalidTitle(string title)
++    {
++        var result = TodoItem.Create(OwnerId, title, null, TodoPriority.Medium, null, Now);
++
++        Assert.False(result.IsSuccess);
++        Assert.Equal("todo_title_invalid", result.Error!.Code);
++    }
++
++    [Fact]
++    public void CreateRejectsMissingOwner()
++    {
++        var result = TodoItem.Create(Guid.Empty, "Valid title", null, TodoPriority.Medium, null, Now);
++
++        Assert.False(result.IsSuccess);
++        Assert.Equal("todo_owner_required", result.Error!.Code);
++    }
++
++    [Fact]
++    public void CompletedTodoCannotBeEdited()
++    {
++        var todo = CreateTodo();
++        Assert.True(todo.Complete(OwnerId, Now));
++
++        Assert.Throws<InvalidOperationException>(() => todo.UpdateTitle("Changed", Now));
++    }
++
++    [Fact]
++    public void CompleteIsIdempotent()
++    {
++        var todo = CreateTodo();
++
++        Assert.True(todo.Complete(OwnerId, Now));
++        Assert.False(todo.Complete(OwnerId, Now.AddMinutes(1)));
++    }
++
++    [Fact]
++    public void ReopenRequiresCompletedStatus()
++    {
++        var todo = CreateTodo();
++
++        Assert.False(todo.Reopen(Now));
++        Assert.True(todo.Complete(OwnerId, Now));
++        Assert.True(todo.Reopen(Now.AddMinutes(1)));
++        Assert.Equal(TodoStatus.Pending, todo.Status);
++        Assert.Null(todo.CompletedAt);
++        Assert.Null(todo.CompletedByUserId);
++    }
++
++    [Fact]
++    public void SoftDeleteAndRestoreAreIdempotentAndTracked()
++    {
++        var todo = CreateTodo();
++
++        Assert.True(todo.SoftDelete(OwnerId, Now));
++        Assert.False(todo.SoftDelete(OwnerId, Now.AddMinutes(1)));
++        Assert.True(todo.Restore(Now.AddDays(29)));
++        Assert.False(todo.Restore(Now.AddDays(29)));
++    }
++
++    [Fact]
++    public void RestoreAfterThirtyDaysIsRejected()
++    {
++        var todo = CreateTodo();
++        todo.SoftDelete(OwnerId, Now);
++
++        Assert.Throws<InvalidOperationException>(() => todo.Restore(Now.AddDays(30).AddTicks(1)));
++    }
++
++    [Fact]
++    public void CreateTrimsTitleAndStoresValidDefaults()
++    {
++        var result = TodoItem.Create(OwnerId, "  Valid title  ", null, TodoPriority.Medium, null, Now);
++
++        Assert.True(result.IsSuccess);
++        Assert.Equal("Valid title", result.Value!.Title);
++        Assert.Equal(TodoStatus.Pending, result.Value.Status);
++        Assert.Equal(TodoPriority.Medium, result.Value.Priority);
++        Assert.Equal(OwnerId, result.Value.OwnerUserId);
++        Assert.NotEqual(Guid.Empty, result.Value.Id);
++    }
++
++    [Fact]
++    public void DescriptionOverTenThousandCharactersIsRejected()
++    {
++        var result = TodoItem.Create(OwnerId, "Valid title", new string('x', 10001), TodoPriority.Medium, null, Now);
++
++        Assert.False(result.IsSuccess);
++        Assert.Equal("todo_description_invalid", result.Error!.Code);
++    }
++
++    [Fact]
++    public void TitleOverTwoHundredCharactersIsRejected()
++    {
++        var result = TodoItem.Create(OwnerId, new string('x', 201), null, TodoPriority.Medium, null, Now);
++
++        Assert.False(result.IsSuccess);
++        Assert.Equal("todo_title_invalid", result.Error!.Code);
++    }
++
++    private static TodoItem CreateTodo() =>
++        TodoItem.Create(OwnerId, "Valid title", null, TodoPriority.Medium, null, Now).Value!;
++}
