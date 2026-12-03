@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+  # GitHub's ubuntu runners expose the Docker socket here. Testcontainers use
+  # it for the integration suite instead of the local Podman default.
+  DOCKER_HOST: unix:///var/run/docker.sock
+
+jobs:
+  pr:
+    name: Fast gate (just ci pr)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - name: Run fast gate
+        run: just ci pr
+
+  main:
+    name: Main gate (just ci main)
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - name: Run main gate
+        run: just ci main
+
+  security:
+    name: Dependency scan
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    # Findings are reported but do not block the pipeline until the
+    # vulnerability budget is triaged.
+    continue-on-error: true
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - name: Scan .NET packages
+        run: dotnet list el.todo.slnx package --vulnerable --include-transitive
+      - name: Scan frontend packages
+        run: npm audit --prefix web --audit-level=high

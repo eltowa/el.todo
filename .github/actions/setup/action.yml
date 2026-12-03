@@ -1,0 +1,26 @@
+name: Setup workspace
+description: Install .NET, Node, just and the workspace dependencies from the lock files.
+
+runs:
+  using: composite
+  steps:
+    - name: Set up .NET
+      uses: actions/setup-dotnet@v6
+      with:
+        global-json-file: global.json
+
+    - name: Set up Node
+      uses: actions/setup-node@v7
+      with:
+        node-version: 22
+        cache: npm
+        cache-dependency-path: web/package-lock.json
+
+    - name: Set up just
+      uses: extractions/setup-just@v4
+      with:
+        just-version: 1.59.0
+
+    - name: Install dependencies
+      shell: bash
+      run: just setup
