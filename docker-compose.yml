@@ -1,0 +1,77 @@
+name: el-todo
+
+# Shared image for the API and the one-shot migrator. Both services build the
+# same Dockerfile; BuildKit caches the second build.
+x-api-image: &api-image
+  build:
+    context: .
+    dockerfile: Dockerfile
+  image: el-todo-api:local
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: todo-db
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-postgres} -d todo-db"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  # Local SMTP sink so registration and notification email does not need a host
+  # mail server. The web UI is published on port 37408.
+  papercut:
+    image: changemakerstudiosus/papercut-smtp:7.8
+    ports:
+      - "${PAPERCUT_UI_PORT:-37408}:8080"
+
+  migrator:
+    <<: *api-image
+    entrypoint: ["dotnet", "migrator/Migrator.dll"]
+    environment:
+      ConnectionStrings__todo-db: >-
+        Host=postgres;Port=5432;Database=todo-db;Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    <<: *api-image
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      ASPNETCORE_HTTP_PORTS: "8080"
+      ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
+      ConnectionStrings__todo-db: >-
+        Host=postgres;Port=5432;Database=todo-db;Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres}
+      ConnectionStrings__papercut: Endpoint=smtp://papercut:2525
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrator:
+        condition: service_completed_successfully
+      papercut:
+        condition: service_started
+
+  # Serves the built SPA over HTTPS (self-signed) and proxies /api to the API,
+  # so the API's Secure/__Host- cookies work from the browser.
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    image: el-todo-web:local
+    ports:
+      - "${WEB_PORT:-8443}:8443"
+    depends_on:
+      api:
+        condition: service_started
+
+volumes:
+  postgres-data:
