@@ -1,42 +1,30 @@
+using Api.Configurations;
+using Api.Features.Identity;
+using Api.Features.Notifications;
+using Api.Features.Platform;
+using Api.Features.Scheduling;
+using Api.Features.Todos;
+
 using ServiceDefaults;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddOpenApi();
+// Composition root only: each step lives in Configurations/ (shared setup) or in
+// the feature folder it belongs to (FeatureExtensions next to the slices).
 builder.AddServiceDefaults();
+builder.AddApiConfiguration();
+builder.AddPersistence();
+builder.AddApiSecurity();
+builder.AddApiIdentity();
+builder.AddIdentityFeature();
+builder.AddTodosFeature();
+builder.AddNotificationsFeature();
+builder.AddSchedulingFeature();
+builder.AddPlatformFeature();
 
 var app = builder.Build();
 
-if (app.Environment.IsDevelopment())
-{
-    app.MapOpenApi();
-}
-
-app.UseHttpsRedirection();
-app.MapDefaultEndpoints();
-
-var summaries = new[]
-{
-    "Freezing", "Bracing", "Chilly", "Cool", "Mild", "Warm", "Balmy", "Hot", "Sweltering", "Scorching"
-};
-
-app.MapGet("/weatherforecast", () =>
-{
-    var forecast =  Enumerable.Range(1, 5).Select(index =>
-        new WeatherForecast
-        (
-            DateOnly.FromDateTime(DateTime.Now.AddDays(index)),
-            Random.Shared.Next(-20, 55),
-            summaries[Random.Shared.Next(summaries.Length)]
-        ))
-        .ToArray();
-    return forecast;
-})
-.WithName("GetWeatherForecast");
-
+await app.PrepareApiAsync();
+app.UseApiPipeline();
+app.MapApiEndpoints();
 app.Run();
-
-record WeatherForecast(DateOnly Date, int TemperatureC, string? Summary)
-{
-    public int TemperatureF => 32 + (int)(TemperatureC / 0.5556);
-}

@@ -1,0 +1,35 @@
+namespace Api.Domain.Identity;
+
+public enum SecurityAuditType
+{
+    LoginSucceeded,
+    LoginFailed,
+    AccountLockedOut,
+    PasswordChanged,
+    PasswordResetRequested,
+    PasswordResetCompleted,
+    EmailChangeRequested,
+    EmailChanged,
+    MfaEnabled,
+    MfaDisabled,
+    RecoveryCodesRegenerated,
+    RecoveryCodeUsed,
+    ExternalLoginLinked,
+    ExternalLoginUnlinked,
+    PasskeyRegistered,
+    PasskeyRemoved,
+    SessionRevoked,
+    AllSessionsRevoked,
+    AccountRegistered,
+    EmailConfirmed,
+    AccountDisabled,
+    AccountReactivated,
+    AccountDeletionRequested,
+    AccountDeleted,
+    GlobalRoleAssigned,
+    GlobalRoleRemoved,
+    AdminUserSearched,
+    PhoneAdded,
+    PhoneVerified,
+    PhoneRemoved
+}

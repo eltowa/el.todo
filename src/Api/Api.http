@@ -1,11 +1,43 @@
-@Api_HostAddress = http://localhost:5228
+@Api_HostAddress = https://localhost:7141
+@Email = todo@example.test
+@Password = change-this-password
 
-GET {{Api_HostAddress}}/openapi/v1.json
+### Register a user
+POST {{Api_HostAddress}}/api/v1/auth/register
+Content-Type: application/json
+
+{
+  "email": "{{Email}}",
+  "password": "{{Password}}",
+  "displayName": "Todo User"
+}
+
+### Login after confirming the email address
+POST {{Api_HostAddress}}/api/v1/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{Email}}",
+  "password": "{{Password}}",
+  "persistent": false
+}
+
+### Current user
+GET {{Api_HostAddress}}/api/v1/me
 Accept: application/json
 
-###
-
-GET {{Api_HostAddress}}/weatherforecast/
+### Get the antiforgery token and cookie before authenticated mutations
+# @name antiforgery
+GET {{Api_HostAddress}}/api/v1/auth/antiforgery
 Accept: application/json
 
-###
+### Create a todo using the token and cookie returned above
+POST {{Api_HostAddress}}/api/v1/todos
+Content-Type: application/json
+X-XSRF-TOKEN: {{antiforgery.response.body.token}}
+
+{
+  "title": "First todo",
+  "description": "Created through the API",
+  "priority": "Medium"
+}
