@@ -1,0 +1,79 @@
+
+<Project>
+
+  <!-- ================================================ -->
+  <!-- Repository-wide build configuration -->
+  <!-- ================================================ -->
+
+  <PropertyGroup>
+
+    <!-- Target Framework -->
+    <TargetFramework>net11.0</TargetFramework>
+
+    <!-- Language Configuration -->
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+
+    <!-- Build Determinism -->
+    <Deterministic>true</Deterministic>
+
+    <!-- CI Configuration -->
+    <ContinuousIntegrationBuild
+      Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
+
+    <!-- Build Configuration -->
+    <Configurations>Debug;Release</Configurations>
+
+    <!-- Analysis -->
+    <AnalysisLevel>latest</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+
+    <!-- Warnings -->
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+
+  </PropertyGroup>
+
+  <!-- ================================================ -->
+  <!-- Common project defaults -->
+  <!-- ================================================ -->
+
+  <PropertyGroup>
+
+    <!-- Do not package application projects by default -->
+    <IsPackable Condition="'$(IsPackable)' == ''">false</IsPackable>
+
+  </PropertyGroup>
+
+  <!-- ================================================ -->
+  <!-- Test Project Defaults -->
+  <!-- ================================================ -->
+
+  <PropertyGroup Condition="'$(IsTestProject)' == 'true'">
+
+    <IsPackable>false</IsPackable>
+
+  </PropertyGroup>
+
+  <!-- ================================================ -->
+  <!-- Test Project Naming Convention -->
+  <!-- ================================================ -->
+
+  <PropertyGroup Condition="
+    $([System.String]::Copy('$(MSBuildProjectName)').Contains('.Test'))">
+
+    <IsTestProject>true</IsTestProject>
+    <IsPackable>false</IsPackable>
+
+  </PropertyGroup>
+
+  <!-- ================================================ -->
+  <!-- ServiceDefaults Special Configuration -->
+  <!-- ================================================ -->
+
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'ServiceDefaults'">
+
+    <IsPackable>false</IsPackable>
+
+  </PropertyGroup>
+
+</Project>

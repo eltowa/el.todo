@@ -1,0 +1,59 @@
+
+<Project>
+
+  <!-- ================================================ -->
+  <!-- Repository-wide build targets -->
+  <!-- ================================================ -->
+
+  <PropertyGroup>
+
+    <!-- Nothing in this repository is published as a NuGet package -->
+    <IsPackable Condition="'$(IsPackable)' == ''">false</IsPackable>
+
+  </PropertyGroup>
+
+  <!-- ================================================ -->
+  <!-- Validate Repository Configuration -->
+  <!-- ================================================ -->
+
+  <Target
+    Name="ValidateRepositoryBuild"
+    BeforeTargets="PrepareForBuild"
+    Condition="'$(TargetFramework)' == ''">
+
+    <Error
+      Text="TargetFramework is not set for $(MSBuildProjectName). Build through the repository Directory.Build.props." />
+
+  </Target>
+
+  <!-- ================================================ -->
+  <!-- Report Target Framework in CI -->
+  <!-- ================================================ -->
+
+  <Target
+    Name="ReportTargetFramework"
+    AfterTargets="Build"
+    Condition="'$(CI)' == 'true'">
+
+    <Message
+      Importance="high"
+      Text="Built $(MSBuildProjectName) for $(TargetFramework) ($(Configuration))." />
+
+  </Target>
+
+  <!-- ================================================ -->
+  <!-- Validate Test Project Configuration -->
+  <!-- ================================================ -->
+
+  <Target
+    Name="ValidateTestProject"
+    BeforeTargets="VSTest"
+    Condition="'$(IsTestProject)' == 'true'">
+
+    <Message
+      Importance="high"
+      Text="Running tests for $(MSBuildProjectName) using $(TargetFramework)." />
+
+  </Target>
+
+</Project>
