@@ -75,6 +75,13 @@ just           # grouped task list
 | `just test e2e` | Run the .NET Playwright API suite against the AppHost |
 | `just test all` | Run every suite: .NET, frontend and Playwright |
 
+All .NET test projects are xunit.v3 executables running on
+Microsoft.Testing.Platform (MTP), selected by `global.json` and
+`tests/Directory.Build.props`. `just` invokes the native runner with
+`dotnet test --project`; coverage uses the MTP code-coverage extension
+(`--coverage --coverage-output-format cobertura`). xunit.v3 MTP filters use
+`--filter-class`, `--filter-method`, `--filter-namespace` or `--filter-trait`.
+
 ### Run
 
 | Task | Description |
@@ -99,6 +106,13 @@ just           # grouped task list
 | `just lint web` | Lint the frontend with ESLint |
 | `just lint just` | Check the justfiles are formatted |
 | `just lint all` | Lint every workspace |
+
+### Audit
+
+| Task | Description |
+|------|-------------|
+| `just audit dependencies` | Scan .NET and npm dependencies for known vulnerabilities |
+| `just audit` | List the dependency audit tasks |
 
 ### Format
 
@@ -207,9 +221,38 @@ Two local hosting options are available:
 - `just run api` (default) runs the API and migrator as `dotnet` projects for fast iteration.
 - `just run containers-aspire` (or `Hosting:Containers=true`) builds and runs the API and migrator from `Dockerfile`, so the exact image CI publishes can be smoke-tested through the Aspire dashboard.
 
+## Security
+
+The API follows the OWASP Top 10 baseline; the full control-to-code map is in
+[`docs/security/owasp-checklist.md`](docs/security/owasp-checklist.md).
+
+- **Headers** — `SecurityHeadersMiddleware` sends `X-Content-Type-Options`,
+  `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, COOP/CORP,
+  `X-Permitted-Cross-Domain-Policies`, and a locked-down CSP plus `no-store`
+  caching on `/api` responses. `Server` is suppressed and HSTS is enabled outside
+  Development. nginx adds the SPA equivalent, including HSTS and a CSP.
+- **Tokens** — authentication is JWT-only: short-lived bearer access tokens plus
+  rotating, opaque refresh tokens whose hashes live on the server-side session.
+  Login, MFA and external-callback responses hand the tokens to the SPA, which
+  keeps them in `localStorage` and sends `Authorization: Bearer …` on each call;
+  `POST /api/v1/auth/refresh` rotates the refresh token. There is no CSRF/antiforgery
+  requirement on state-changing API routes.
+- **Errors** — `GlobalExceptionHandler` logs the exception server-side and returns
+  a generic RFC 7807 document with the correlation id; stack traces and exception
+  messages never reach the client.
+- **Limits and access** — authentication, authorization and per-IP/per-email rate
+  limits run in that order; Kestrel caps request bodies at 10 MB, header timeouts
+  at 30 seconds and keeps TLS termination at the reverse proxy. There is no CORS
+  middleware, so cross-origin callers receive no CORS permission.
+- **Dependencies** — `just audit dependencies` scans .NET and npm packages; CI also
+  runs it as a non-blocking dependency job. The production npm tree has no known
+  vulnerabilities; the remaining moderate advisories are dev-only (the
+  `@vue/test-utils → js-beautify → editorconfig/minimatch` chain) and the task
+  fails only on high or critical findings.
+
 ## API examples
 
-`src/Api/Api.http` contains HTTPS examples for registration, login, current-user lookup, antiforgery tokens, and todo creation. Authenticated mutations require the antiforgery cookie and `X-XSRF-TOKEN` header.
+`src/Api/Api.http` contains HTTPS examples for registration, login, current-user lookup, refresh-token rotation, and todo creation. Authenticated requests send the access token as `Authorization: Bearer …`.
 
 The interactive API reference is served by Scalar at `/scalar/v1` (Development only); the raw document is at `/openapi/v1.json`. Routes are versioned under `/api/v1` through `Asp.Versioning`.
 
@@ -269,6 +312,7 @@ just ci pr        # build, unit/architecture tests, web and E2E typechecks
 just ci main      # pr plus the fast coverage gates (backend and web)
 just ci full      # pr plus every coverage run, including Playwright
 just coverage all # backend, frontend and Playwright coverage gates
+just audit dependencies # known-vulnerable .NET and npm packages
 ```
 
 Testcontainers starts PostgreSQL for the Integration tests, so ensure the rootless Podman socket is active and `DOCKER_HOST` is set; `just doctor` reports the socket status. Individual suites are available as `just test unit`, `just test architecture`, `just test integration`, `just test web`, and `just build api`.

@@ -107,7 +107,8 @@ public sealed class WorkspaceCustomRole
         var parsed = new SortedSet<string>(StringComparer.Ordinal);
         foreach (string permission in permissions ?? [])
         {
-            if (!Enum.TryParse(permission, ignoreCase: false, out WorkspacePermission _))
+            if (!Enum.TryParse(permission, ignoreCase: false, out WorkspacePermission parsedPermission)
+                || !Enum.IsDefined(parsedPermission))
             {
                 return
                     Error.Validation("role_permission_invalid", $"Unknown permission '{permission}'.");

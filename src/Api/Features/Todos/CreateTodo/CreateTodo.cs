@@ -88,7 +88,7 @@ public static class CreateTodo
         public async Task<ErrorOr<Response>> Handle(Request request, CancellationToken cancellationToken)
         {
             if (currentUser.UserId is not Guid ownerId)
-                return (Error.Unauthorized("unauthenticated", "Authentication is required."));
+                return Error.Unauthorized("unauthenticated", "Authentication is required.");
 
             TodoPriority priority = TodoPriority.Medium;
             if (request.Priority.ValueKind != JsonValueKind.Undefined
@@ -97,7 +97,7 @@ public static class CreateTodo
                 if (request.Priority.ValueKind != JsonValueKind.String
                     || !Enum.TryParse<TodoPriority>(request.Priority.GetString(), true, out TodoPriority parsedPriority)
                     || !Enum.IsDefined(parsedPriority))
-                    return (Error.Validation("invalid_priority", "Priority is invalid."));
+                    return Error.Validation("invalid_priority", "Priority is invalid.");
                 priority = parsedPriority;
             }
 
@@ -108,9 +108,9 @@ public static class CreateTodo
                 if (membership is null || !membership.IsActive)
                     return Hidden();
                 if (membership.WorkspaceStatus == WorkspaceStatus.Archived)
-                    return (Error.Conflict("workspace_archived", "The workspace is archived."));
+                    return Error.Conflict("workspace_archived", "The workspace is archived.");
                 if (!workspaceAccess.Has(membership, WorkspacePermission.TodoCreate))
-                    return (Error.Forbidden("permission_denied", "You cannot create todos in this workspace."));
+                    return Error.Forbidden("permission_denied", "You cannot create todos in this workspace.");
             }
 
             Guid? categoryId = request.CategoryId;
@@ -118,22 +118,22 @@ public static class CreateTodo
             {
                 ErrorOr<bool> categoryResult = await ValidateCategoryAsync(catId, workspaceId, ownerId, cancellationToken);
                 if (categoryResult.IsError)
-                    return (categoryResult.FirstError);
+                    return categoryResult.FirstError;
             }
 
             ErrorOr<TodoItem> created = TodoItem.Create(
                 ownerId, workspaceId, categoryId, request.Title, request.Description, priority, request.DueAt,
                 timeProvider.GetUtcNow());
             if (created.IsError)
-                return (created.FirstError);
+                return created.FirstError;
 
             TodoItem todo = created.Value;
             db.TodoItems.Add(todo);
             activityWriter.Add(todo.Id, todo.WorkspaceId, ownerId, ActivityType.TodoCreated);
             await db.SaveChangesAsync(cancellationToken);
-            return (new Response(
+            return new Response(
                 todo.Id, todo.Title, todo.Description ?? "", todo.Priority, todo.Status,
-                todo.DueAt, todo.WorkspaceId, todo.CategoryId, todo.CreatedAt, todo.UpdatedAt, todo.Version));
+                todo.DueAt, todo.WorkspaceId, todo.CategoryId, todo.CreatedAt, todo.UpdatedAt, todo.Version);
         }
 
         private async Task<ErrorOr<bool>> ValidateCategoryAsync(
@@ -162,16 +162,16 @@ public static class CreateTodo
                     return CategoryHidden();
             }
 
-            return (true);
+            return true;
         }
 
         private static ErrorOr<bool> CategoryHidden() =>
-            (Error.NotFound("not_found", "The requested category was not found."));
+            Error.NotFound("not_found", "The requested category was not found.");
 
         private static ErrorOr<bool> ScopeMismatch() =>
-            (Error.Validation("category_scope_mismatch", "The category scope does not match the todo scope."));
+            Error.Validation("category_scope_mismatch", "The category scope does not match the todo scope.");
 
         private static ErrorOr<Response> Hidden() =>
-            (Error.NotFound("not_found", "The requested workspace was not found."));
+            Error.NotFound("not_found", "The requested workspace was not found.");
     }
 }

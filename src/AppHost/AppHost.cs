@@ -9,6 +9,7 @@ builder.AddDockerComposeEnvironment("compose")
 
 var postgres = builder.AddPostgres("postgres");
 var todoDb = postgres.AddDatabase("todo-db");
+var redis = builder.AddRedis("redis");
 
 string? capturePath = Environment.GetEnvironmentVariable("TODO_E2E_EMAIL_CAPTURE_PATH");
 bool isE2E = !string.IsNullOrWhiteSpace(capturePath);
@@ -44,7 +45,9 @@ if (useContainers)
     var containerApi = builder.AddDockerfile("api", "../..", "Dockerfile")
         .WithHttpEndpoint(targetPort: 8080, name: "http")
         .WithReference(todoDb)
+        .WithReference(redis)
         .WaitFor(todoDb)
+        .WaitFor(redis)
         .WaitForCompletion(containerMigrator);
     containerApi.WithEnvironment("ASPNETCORE_HTTP_PORTS", "8080");
 
@@ -79,7 +82,9 @@ else
             "../Api/Api.csproj",
             options => options.LaunchProfileName = "https")
         .WithReference(todoDb)
+        .WithReference(redis)
         .WaitFor(todoDb)
+        .WaitFor(redis)
         .WaitForCompletion(migrator);
 
     if (isE2E)

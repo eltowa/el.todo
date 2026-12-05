@@ -7,6 +7,9 @@
 - Discover tasks with `just`, or one action with `just <action>`.
 - Read the machine catalog with `just tasks json` (doc, source and body per recipe).
 - Inspect one task with `just --show <action> <target>`.
+- .NET tests run on Microsoft.Testing.Platform (xunit.v3); use
+  `dotnet test --project <csproj>` and xunit.v3 filters such as
+  `--filter-trait Category=Security`.
 - Human-readable reference with examples: the "Task reference" section of `README.md`.
 - Run commands from the repository root.
 
@@ -17,6 +20,8 @@
 - `just ci full` — `pr` plus backend, web and Playwright coverage.
 - `just coverage all` — every coverage gate.
 - `just lint all` — ESLint (web), `dotnet format` check (api and E2E) and justfile format.
+- `just audit dependencies` — .NET and npm known-vulnerability scan (non-blocking
+  in CI until the vulnerability budget is triaged).
 - `just publish package` — deployable API, migrator and frontend archives in `build/`.
 
 ## Containers
@@ -52,4 +57,7 @@
   `Features/<Area>/<Area>FeatureExtensions.cs` next to the slices.
 - Slice endpoints are Carter modules derived from `Api.Common.Http.ApiModule`; return
   `ErrorOr<T>` from handlers and let `ValidationFilter` emit multi-field problem details.
+- Cross-cutting security headers, cookie hardening, request limits and exception
+  shielding live in `src/Api/Common/Http` and `src/Api/Configurations`; do not add
+  response headers ad hoc inside slices.
 - Never bypass the CLI with ad-hoc commands when a task exists.

@@ -35,6 +35,9 @@ public static class PipelineExtensions
 
     public static WebApplication UseApiPipeline(this WebApplication app)
     {
+        // Outermost guard: unhandled exceptions become generic problem details.
+        app.UseExceptionHandler();
+        app.UseMiddleware<SecurityHeadersMiddleware>();
         app.UseMiddleware<CorrelationIdMiddleware>();
         if (!app.Environment.IsDevelopment())
         {
@@ -43,9 +46,9 @@ public static class PipelineExtensions
 
         app.UseHttpsRedirection();
         app.UseAuthentication();
+        app.UseMiddleware<Api.Infrastructure.Security.PermissionClaimsMiddleware>();
         app.UseAuthorization();
         app.UseRateLimiter();
-        app.UseAntiforgery();
         return app;
     }
 

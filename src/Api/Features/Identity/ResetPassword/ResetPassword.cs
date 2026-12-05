@@ -53,13 +53,13 @@ public static class ResetPassword
             if (!limiter.TryAcquire(ip, email, "reset-password"))
             {
                 http.Response.Headers.RetryAfter = limiter.RetryAfterSeconds(ip, email, "reset-password").ToString();
-                return (Error.Custom(429, "rate_limited", "Too many requests."));
+                return Error.Custom(429, "rate_limited", "Too many requests.");
             }
             TodoIdentityUser? user = await users.FindByEmailAsync(request.Email.Trim().ToLowerInvariant());
-            if (user is null) return (Error.Validation("token_invalid", "The reset token is invalid."));
+            if (user is null) return Error.Validation("token_invalid", "The reset token is invalid.");
             IdentityResult reset = await users.ResetPasswordAsync(user, request.Token, request.NewPassword);
             if (!reset.Succeeded)
-                return (Error.Validation("token_invalid", "The reset token or password is invalid."));
+                return Error.Validation("token_invalid", "The reset token or password is invalid.");
             user.LockoutEnd = null;
             await users.ResetAccessFailedCountAsync(user);
             await users.UpdateAsync(user);
@@ -68,7 +68,7 @@ public static class ResetPassword
             foreach (UserSession session in sessions) session.Revoke("PasswordReset", timeProvider.GetUtcNow());
             audit.Security(SecurityAuditType.PasswordResetCompleted, user.Id, user.Id);
             await db.SaveChangesAsync();
-            return (true);
+            return true;
         }
     }
 }

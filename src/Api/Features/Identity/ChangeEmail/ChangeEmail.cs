@@ -63,25 +63,25 @@ public static class ChangeEmail
         public async Task<ErrorOr<bool>> Handle(Request request, CancellationToken cancellationToken)
         {
             if (current.UserId is not Guid userId)
-                return (Error.Unauthorized("unauthenticated", "Authentication is required."));
+                return Error.Unauthorized("unauthenticated", "Authentication is required.");
 
             TodoIdentityUser? user = await users.FindByIdAsync(userId.ToString());
             if (user is null)
-                return (Error.Unauthorized("unauthenticated", "Authentication is required."));
+                return Error.Unauthorized("unauthenticated", "Authentication is required.");
 
             if (!await users.CheckPasswordAsync(user, request.Password))
-                return (Error.Validation("invalid_password", "The password is invalid."));
+                return Error.Validation("invalid_password", "The password is invalid.");
 
             string newEmail = request.NewEmail.Trim().ToLowerInvariant();
             TodoIdentityUser? existing = await users.FindByEmailAsync(newEmail);
             if (existing is not null && existing.Id != user.Id)
-                return (Error.Conflict("email_already_registered", "The email address is already registered."));
+                return Error.Conflict("email_already_registered", "The email address is already registered.");
 
             string token = await users.GenerateChangeEmailTokenAsync(user, newEmail);
             audit.Security(SecurityAuditType.EmailChangeRequested, user.Id, user.Id);
             await db.SaveChangesAsync(cancellationToken);
             await emailSender.SendEmailChangeAsync(newEmail, token, cancellationToken);
-            return (true);
+            return true;
         }
     }
 }

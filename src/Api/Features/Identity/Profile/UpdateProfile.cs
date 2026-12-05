@@ -74,34 +74,34 @@ public static class UpdateProfile
         public async Task<ErrorOr<Response>> Handle(Request request, CancellationToken cancellationToken)
         {
             if (current.UserId is not Guid userId)
-                return (Error.Unauthorized("unauthenticated", "Authentication is required."));
+                return Error.Unauthorized("unauthenticated", "Authentication is required.");
 
             TodoIdentityUser? user = await users.FindByIdAsync(userId.ToString());
             if (user is null)
-                return (Error.Unauthorized("unauthenticated", "Authentication is required."));
+                return Error.Unauthorized("unauthenticated", "Authentication is required.");
 
             string displayName = request.DisplayName is null ? user.DisplayName : request.DisplayName.Trim();
             if (string.IsNullOrEmpty(displayName) || displayName.Length > 100)
-                return (Error.Validation("validation_failed", "Display name must contain 1 to 100 characters."));
+                return Error.Validation("validation_failed", "Display name must contain 1 to 100 characters.");
 
             string? avatarUrl = request.AvatarUrl is null ? user.AvatarUrl : (string.IsNullOrWhiteSpace(request.AvatarUrl) ? null : request.AvatarUrl.Trim());
             if (avatarUrl is not null && avatarUrl.Length > 500)
-                return (Error.Validation("validation_failed", "Avatar URL cannot exceed 500 characters."));
+                return Error.Validation("validation_failed", "Avatar URL cannot exceed 500 characters.");
 
             string timeZoneId = request.TimeZoneId is null ? user.TimeZoneId : request.TimeZoneId.Trim();
             if (!clockZones.IsValid(timeZoneId))
-                return (Error.Validation("invalid_time_zone", "The time zone is not known."));
+                return Error.Validation("invalid_time_zone", "The time zone is not known.");
 
             string locale = request.Locale is null ? user.Locale : request.Locale.Trim();
             if (locale.Length is < 2 or > 10)
-                return (Error.Validation("invalid_locale", "The locale is invalid."));
+                return Error.Validation("invalid_locale", "The locale is invalid.");
 
             user.UpdateProfile(displayName, avatarUrl, timeZoneId, locale, timeProvider.GetUtcNow());
             IdentityResult updated = await users.UpdateAsync(user);
             if (!updated.Succeeded)
-                return (Error.Validation("validation_failed", "The profile update is invalid."));
+                return Error.Validation("validation_failed", "The profile update is invalid.");
 
-            return (new Response(user.Id, user.Email ?? string.Empty, user.DisplayName, user.AvatarUrl, user.TimeZoneId, user.Locale));
+            return new Response(user.Id, user.Email ?? string.Empty, user.DisplayName, user.AvatarUrl, user.TimeZoneId, user.Locale);
         }
     }
 }

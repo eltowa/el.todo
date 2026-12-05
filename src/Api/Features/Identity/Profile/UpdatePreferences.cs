@@ -53,26 +53,26 @@ public static class UpdatePreferences
         public async Task<ErrorOr<Response>> Handle(Request request)
         {
             if (current.UserId is not Guid userId)
-                return (Error.Unauthorized("unauthenticated", "Authentication is required."));
+                return Error.Unauthorized("unauthenticated", "Authentication is required.");
 
             TodoIdentityUser? user = await users.FindByIdAsync(userId.ToString());
             if (user is null)
-                return (Error.Unauthorized("unauthenticated", "Authentication is required."));
+                return Error.Unauthorized("unauthenticated", "Authentication is required.");
 
             string timeZoneId = request.TimeZoneId is null ? user.TimeZoneId : request.TimeZoneId.Trim();
             if (!clockZones.IsValid(timeZoneId))
-                return (Error.Validation("invalid_time_zone", "The time zone is not known."));
+                return Error.Validation("invalid_time_zone", "The time zone is not known.");
 
             string locale = request.Locale is null ? user.Locale : request.Locale.Trim();
             if (locale.Length is < 2 or > 10)
-                return (Error.Validation("invalid_locale", "The locale is invalid."));
+                return Error.Validation("invalid_locale", "The locale is invalid.");
 
             user.UpdateProfile(user.DisplayName, user.AvatarUrl, timeZoneId, locale, timeProvider.GetUtcNow());
             IdentityResult updated = await users.UpdateAsync(user);
             if (!updated.Succeeded)
-                return (Error.Validation("validation_failed", "The preferences update is invalid."));
+                return Error.Validation("validation_failed", "The preferences update is invalid.");
 
-            return (new Response(user.TimeZoneId, user.Locale));
+            return new Response(user.TimeZoneId, user.Locale);
         }
     }
 }

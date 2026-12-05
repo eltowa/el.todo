@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { apiRequest } from '@/shared/api/client'
+import { clearAuthTokens, storeAuthTokens } from '@/shared/auth/token'
 import type { CurrentUser } from '@/shared/api/types'
 
 export const sessionKeys = {
@@ -23,13 +24,29 @@ export interface LoginInput {
 
 export interface LoginResult {
   status: 'Authenticated' | 'MfaRequired'
+  accessToken?: string
+  refreshToken?: string
+  expiresAt?: string
+}
+
+function rememberTokens(result: LoginResult): LoginResult {
+  if (result.accessToken && result.refreshToken) {
+    storeAuthTokens({
+      accessToken: result.accessToken,
+      refreshToken: result.refreshToken,
+      expiresAt: result.expiresAt,
+    })
+  }
+  return result
 }
 
 export function useLoginMutation() {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: (input: LoginInput) =>
-      apiRequest<LoginResult>('/auth/login', { method: 'POST', body: input }),
+    mutationFn: async (input: LoginInput) =>
+      rememberTokens(
+        await apiRequest<LoginResult>('/auth/login', { method: 'POST', body: input }),
+      ),
     onSuccess: () => client.invalidateQueries({ queryKey: sessionKeys.currentUser }),
   })
 }
@@ -52,7 +69,8 @@ export function useLogoutMutation() {
   const client = useQueryClient()
   return useMutation({
     mutationFn: () => apiRequest<void>('/auth/logout', { method: 'POST' }),
-    onSuccess: () => {
+    onSettled: () => {
+      clearAuthTokens()
       client.clear()
       client.invalidateQueries({ queryKey: sessionKeys.currentUser })
     },
@@ -90,8 +108,10 @@ export function useResetPasswordMutation() {
 export function useVerifyMfaMutation() {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: (input: { code: string; rememberBrowser: boolean }) =>
-      apiRequest<LoginResult>('/auth/login/mfa', { method: 'POST', body: input }),
+    mutationFn: async (input: { code: string; rememberBrowser: boolean }) =>
+      rememberTokens(
+        await apiRequest<LoginResult>('/auth/login/mfa', { method: 'POST', body: input }),
+      ),
     onSuccess: () => client.invalidateQueries({ queryKey: sessionKeys.currentUser }),
   })
 }
@@ -99,8 +119,13 @@ export function useVerifyMfaMutation() {
 export function useRecoveryCodeMutation() {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: (code: string) =>
-      apiRequest<LoginResult>('/auth/login/recovery-code', { method: 'POST', body: { code } }),
+    mutationFn: async (code: string) =>
+      rememberTokens(
+        await apiRequest<LoginResult>('/auth/login/recovery-code', {
+          method: 'POST',
+          body: { code },
+        }),
+      ),
     onSuccess: () => client.invalidateQueries({ queryKey: sessionKeys.currentUser }),
   })
 }

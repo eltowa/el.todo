@@ -7,8 +7,6 @@ using Api.Infrastructure.Identity;
 using Api.Infrastructure.Persistence;
 using Api.Services;
 
-using Microsoft.AspNetCore.Identity;
-
 namespace Api.Features.Identity.Logout;
 
 public static class Logout
@@ -19,7 +17,6 @@ public static class Logout
         {
             app.MapPost("/api/v1/auth/logout", async (
                 HttpContext http,
-                SignInManager<TodoIdentityUser> signIn,
                 AppDbContext db,
                 IAuditWriter audit,
                 Microsoft.AspNetCore.Antiforgery.IAntiforgery antiforgery,
@@ -44,7 +41,6 @@ public static class Logout
                             audit.Security(SecurityAuditType.SessionRevoked, session.UserId, session.UserId);
                         await db.SaveChangesAsync();
                     }
-                    await signIn.SignOutAsync();
                 }
                 return Results.NoContent();
             }).RequireAuthorization();

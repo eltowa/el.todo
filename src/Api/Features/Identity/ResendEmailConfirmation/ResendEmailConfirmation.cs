@@ -49,7 +49,7 @@ public static class ResendEmailConfirmation
             if (!limiter.TryAcquire(ip, email, "resend-confirmation"))
             {
                 http.Response.Headers.RetryAfter = limiter.RetryAfterSeconds(ip, email, "resend-confirmation").ToString();
-                return (Error.Custom(429, "rate_limited", "Too many requests."));
+                return Error.Custom(429, "rate_limited", "Too many requests.");
             }
 
             TodoIdentityUser? user = await users.FindByEmailAsync(email);
@@ -59,7 +59,7 @@ public static class ResendEmailConfirmation
                 await emailSender.SendConfirmationAsync(email, token, cancellationToken);
             }
 
-            return (true);
+            return true;
         }
     }
 }

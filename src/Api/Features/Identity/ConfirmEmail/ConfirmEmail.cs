@@ -50,17 +50,17 @@ public static class ConfirmEmail
             if (!limiter.TryAcquire(ip, email, "confirm-email"))
             {
                 http.Response.Headers.RetryAfter = limiter.RetryAfterSeconds(ip, email, "confirm-email").ToString();
-                return (Error.Custom(429, "rate_limited", "Too many requests."));
+                return Error.Custom(429, "rate_limited", "Too many requests.");
             }
-            if (user is null) return (Error.Validation("token_invalid", "The confirmation token is invalid."));
-            if (user.EmailConfirmed) return (true);
+            if (user is null) return Error.Validation("token_invalid", "The confirmation token is invalid.");
+            if (user.EmailConfirmed) return true;
             IdentityResult result = await users.ConfirmEmailAsync(user, request.Token);
             if (!result.Succeeded)
-                return (Error.Validation("token_invalid", "The confirmation token is invalid."));
+                return Error.Validation("token_invalid", "The confirmation token is invalid.");
 
             audit.Security(SecurityAuditType.EmailConfirmed, user.Id, user.Id);
             await db.SaveChangesAsync();
-            return (true);
+            return true;
         }
     }
 }

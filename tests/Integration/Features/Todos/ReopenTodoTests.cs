@@ -53,14 +53,14 @@ public sealed class ReopenTodoTests(PostgresApiFixture fixture) : TodoTestBase(f
     }
 
     [Fact]
-    public async Task ReopenRequiresAntiforgery()
+    public async Task ReopenDoesNotRequireAntiforgery()
     {
-        await RegisterLoginAsync("reopen-csrf@example.com");
+        await RegisterLoginAsync("reopen-no-csrf@example.com");
         string token = await IssueAntiforgeryTokenAsync();
         Uri location = await CreateTodoAsync(token);
-        using HttpRequestMessage missing = new(HttpMethod.Post, location.ToString().TrimEnd('/') + "/reopen");
-        using HttpResponseMessage response = await Client.SendAsync(missing);
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using HttpRequestMessage request = new(HttpMethod.Post, location.ToString().TrimEnd('/') + "/reopen");
+        using HttpResponseMessage response = await Client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     private async Task<Uri> CreateTodoAsync(string token)

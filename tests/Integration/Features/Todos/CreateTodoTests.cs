@@ -49,16 +49,16 @@ public sealed class CreateTodoTests(PostgresApiFixture fixture) : TodoTestBase(f
     }
 
     [Fact]
-    public async Task CreateRequiresAuthenticationAndAntiforgery()
+    public async Task CreateRequiresAuthenticationButNotAntiforgery()
     {
         using HttpResponseMessage unauthenticated = await Client.PostAsJsonAsync("/api/v1/todos",
             new { title = "Private", priority = "Low" });
         Assert.Equal(HttpStatusCode.Unauthorized, unauthenticated.StatusCode);
 
-        await RegisterLoginAsync("create-csrf@example.com");
-        using HttpResponseMessage missing = await Client.PostAsJsonAsync("/api/v1/todos",
-            new { title = "Missing CSRF", priority = "Low" });
-        Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
+        await RegisterLoginAsync("create-no-csrf@example.com");
+        using HttpResponseMessage created = await Client.PostAsJsonAsync("/api/v1/todos",
+            new { title = "No CSRF header", priority = "Low" });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
     }
 
     [Fact]

@@ -59,7 +59,7 @@ public static class Reminders
         if (recipient != userId)
         {
             bool canAssign = accessResult.Membership is not null
-                && RolePermissions.Has(accessResult.Membership.Role, WorkspacePermission.TodoAssign);
+                && workspaceAccess.Has(accessResult.Membership, WorkspacePermission.TodoAssign);
             bool assigned = await db.TodoAssignees.AsNoTracking().AnyAsync(
                 a => a.TodoId == id && a.AssigneeUserId == recipient && a.UnassignedAt == null, cancellationToken);
             if (!canAssign || !assigned)

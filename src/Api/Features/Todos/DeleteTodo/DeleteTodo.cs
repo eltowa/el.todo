@@ -51,7 +51,7 @@ public static class DeleteTodo
         public async Task<ErrorOr<bool>> Handle(Guid id, CancellationToken cancellationToken)
         {
             if (currentUser.UserId is not Guid userId)
-                return (Error.Unauthorized("unauthenticated", "Authentication is required."));
+                return Error.Unauthorized("unauthenticated", "Authentication is required.");
 
             TodoItem? todo = await db.TodoItems.IgnoreQueryFilters()
                 .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
@@ -60,13 +60,13 @@ public static class DeleteTodo
 
             TodoAccessResult accessResult = await access.GetAsync(todo, userId, cancellationToken);
             if (todo.DeletedAt is not null)
-                return accessResult.Delete == AccessDecision.Allowed ? (true) : Hidden();
+                return accessResult.Delete == AccessDecision.Allowed ? true : Hidden();
             if (accessResult.View != AccessDecision.Allowed)
                 return Hidden();
             if (accessResult.Membership?.WorkspaceStatus == WorkspaceStatus.Archived)
-                return (Error.Conflict("workspace_archived", "The workspace is archived."));
+                return Error.Conflict("workspace_archived", "The workspace is archived.");
             if (accessResult.Delete != AccessDecision.Allowed)
-                return (Error.Forbidden("permission_denied", "You cannot delete this todo."));
+                return Error.Forbidden("permission_denied", "You cannot delete this todo.");
 
             try
             {
@@ -77,15 +77,15 @@ public static class DeleteTodo
                     await reminderScheduler.SkipForTodoAsync(todo.Id, "deleted", cancellationToken);
                     await db.SaveChangesAsync(cancellationToken);
                 }
-                return (true);
+                return true;
             }
             catch (DbUpdateConcurrencyException)
             {
-                return (Error.Conflict("concurrency_conflict", "The todo has changed."));
+                return Error.Conflict("concurrency_conflict", "The todo has changed.");
             }
         }
 
         private static ErrorOr<bool> Hidden() =>
-            (Error.NotFound("not_found", "The requested todo was not found."));
+            Error.NotFound("not_found", "The requested todo was not found.");
     }
 }

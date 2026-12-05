@@ -95,14 +95,14 @@ public sealed class DeleteRestoreTodoTests(PostgresApiFixture fixture) : TodoTes
     }
 
     [Fact]
-    public async Task DeleteRequiresAntiforgery()
+    public async Task DeleteDoesNotRequireAntiforgery()
     {
-        await RegisterLoginAsync("delete-csrf@example.com");
+        await RegisterLoginAsync("delete-no-csrf@example.com");
         string token = await IssueAntiforgeryTokenAsync();
         Uri location = await CreateTodoAsync(token);
-        using HttpRequestMessage missing = new(HttpMethod.Delete, location);
-        using HttpResponseMessage response = await Client.SendAsync(missing, TestContext.Current.CancellationToken);
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using HttpRequestMessage request = new(HttpMethod.Delete, location);
+        using HttpResponseMessage response = await Client.SendAsync(request, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
     }
 
     private async Task<Uri> CreateTodoAsync(string token)

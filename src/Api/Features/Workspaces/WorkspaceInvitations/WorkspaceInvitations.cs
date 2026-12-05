@@ -57,7 +57,9 @@ public static class InviteMember
                 if (membership.WorkspaceStatus == WorkspaceStatus.Archived)
                     return Results.Json(Error.Conflict("workspace_archived", "The workspace is archived.").ToProblemDetails(http), statusCode: 409);
 
-                if (!Enum.TryParse<WorkspaceRole>(request.Role, true, out WorkspaceRole role) || role == WorkspaceRole.Owner)
+                if (!Enum.TryParse<WorkspaceRole>(request.Role, true, out WorkspaceRole role)
+                    || !Enum.IsDefined(role)
+                    || role == WorkspaceRole.Owner)
                     return Results.Json(Error.Validation("invalid_role", "The role is invalid.").ToProblemDetails(http), statusCode: 400);
                 if (membership.Role == WorkspaceRole.Admin && role == WorkspaceRole.Admin)
                     return Results.Json(Error.Validation("invalid_role", "Admins can only invite members or guests.").ToProblemDetails(http), statusCode: 400);

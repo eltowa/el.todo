@@ -44,26 +44,16 @@ public sealed class IdentityIntegrationTests(PostgresApiFixture fixture) : IAsyn
     }
 
     [Fact]
-    public async Task AntiforgeryTokenIsIssuedAndProtectedMutationRejectsMissingHeader()
+    public async Task LogoutRequiresAuthenticationButNotAntiforgery()
     {
-        using HttpResponseMessage tokenResponse = await _client.GetAsync("/api/v1/auth/antiforgery");
-        Assert.Equal(HttpStatusCode.OK, tokenResponse.StatusCode);
-        Assert.Contains("token", await tokenResponse.Content.ReadAsStringAsync());
+        using HttpResponseMessage anonymous = await _client.PostAsync("/api/v1/auth/logout", null);
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
 
-        using HttpResponseMessage logoutResponse = await _client.PostAsync("/api/v1/auth/logout", null);
-        Assert.True(logoutResponse.StatusCode == HttpStatusCode.Unauthorized,
-            $"Logout response: {(int)logoutResponse.StatusCode} {await logoutResponse.Content.ReadAsStringAsync()}");
-
-        var login = await RegisterAndConfirmAsync("csrf@example.com", "Strong Password 123");
+        var login = await RegisterAndConfirmAsync("no-csrf@example.com", "Strong Password 123");
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
 
-        using HttpRequestMessage missingHeader = new(HttpMethod.Post, "/api/v1/auth/logout");
-        using HttpResponseMessage rejected = await _client.SendAsync(missingHeader);
-        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
-        var problem = await rejected.Content.ReadFromJsonAsync<ProblemResponse>();
-        Assert.NotNull(problem);
-        Assert.Equal("antiforgery_invalid", problem!.Code);
-        Assert.False(string.IsNullOrWhiteSpace(problem.CorrelationId));
+        using HttpResponseMessage loggedOut = await _client.PostAsync("/api/v1/auth/logout", null);
+        Assert.Equal(HttpStatusCode.NoContent, loggedOut.StatusCode);
     }
 
     [Fact]
@@ -186,19 +176,17 @@ public sealed class IdentityIntegrationTests(PostgresApiFixture fixture) : IAsyn
     }
 
     [Fact]
-    public async Task PersistentAndNonPersistentLoginCookieFlagsAndExpiryAreVerified()
+    public async Task LoginReturnsTokensAndHonorsThePersistentFlag()
     {
         await RegisterAndConfirmAsync("persistent@example.com", "Strong Password 123");
         using HttpResponseMessage persistent = await _client.PostAsJsonAsync(
             "/api/v1/auth/login",
             new { email = "persistent@example.com", password = "Strong Password 123", persistent = true });
         Assert.Equal(HttpStatusCode.OK, persistent.StatusCode);
-        string persistentSetCookie = persistent.Headers.GetValues("Set-Cookie").Single();
-        Assert.Contains("__Host-todo.auth=", persistentSetCookie);
-        Assert.Contains("httponly", persistentSetCookie, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("secure", persistentSetCookie, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("samesite=lax", persistentSetCookie, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("expires=", persistentSetCookie, StringComparison.OrdinalIgnoreCase);
+        LoginResponse persistentBody = (await persistent.Content.ReadFromJsonAsync<LoginResponse>())!;
+        Assert.True(persistentBody.Persistent);
+        Assert.Equal(2, persistentBody.AccessToken.Count(character => character == '.'));
+        Assert.False(string.IsNullOrWhiteSpace(persistentBody.RefreshToken));
 
         await _client.PostAsync("/api/v1/auth/logout", null);
         await RegisterAndConfirmAsync("session@example.com", "Strong Password 123");
@@ -206,10 +194,9 @@ public sealed class IdentityIntegrationTests(PostgresApiFixture fixture) : IAsyn
             "/api/v1/auth/login",
             new { email = "session@example.com", password = "Strong Password 123", persistent = false });
         Assert.Equal(HttpStatusCode.OK, session.StatusCode);
-        string sessionSetCookie = session.Headers.GetValues("Set-Cookie").Single();
-        Assert.Contains("__Host-todo.auth=", sessionSetCookie);
-        Assert.DoesNotContain("expires=", sessionSetCookie, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("httponly", sessionSetCookie, StringComparison.OrdinalIgnoreCase);
+        LoginResponse sessionBody = (await session.Content.ReadFromJsonAsync<LoginResponse>())!;
+        Assert.False(sessionBody.Persistent);
+        Assert.NotEqual(persistentBody.RefreshToken, sessionBody.RefreshToken);
     }
 
     [Fact]
@@ -297,6 +284,11 @@ public sealed class IdentityIntegrationTests(PostgresApiFixture fixture) : IAsyn
 
     private sealed record AntiforgeryResponse(string Token);
     private sealed record RegisterResponse(Guid UserId);
+    private sealed record LoginResponse(
+        string AccessToken,
+        string RefreshToken,
+        DateTimeOffset ExpiresAt,
+        bool Persistent);
     private sealed record ProblemResponse(string Code, string CorrelationId);
 
     private sealed class IdentityApiFactory(string connectionString)

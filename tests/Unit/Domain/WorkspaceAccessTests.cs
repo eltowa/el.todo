@@ -27,6 +27,14 @@ public sealed class WorkspaceAccessTests
     }
 
     [Fact]
+    public void Custom_role_rejects_a_numeric_permission()
+    {
+        var result = WorkspaceCustomRole.Create(WorkspaceId, "Curator", null, ["999"], Now);
+        Assert.False(result.IsSuccess);
+        Assert.Equal("role_permission_invalid", result.FirstError.Code);
+    }
+
+    [Fact]
     public void Custom_role_sorts_and_deduplicates_permissions()
     {
         var result = WorkspaceCustomRole.Create(

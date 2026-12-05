@@ -1,9 +1,7 @@
 import { ApiError, type ProblemDetails } from './problem'
+import { clearAuthTokens, getAccessToken, getRefreshToken, storeAuthTokens } from '@/shared/auth/token'
 
 const BASE_URL = '/api/v1'
-
-let csrfToken: string | null = null
-let csrfRequest: Promise<string> | null = null
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
@@ -31,35 +29,37 @@ function buildUrl(path: string, query?: Record<string, unknown>): string {
   return qs ? `${url}?${qs}` : url
 }
 
-async function fetchCsrfToken(): Promise<string> {
-  const response = await fetch(`${BASE_URL}/auth/antiforgery`, {
-    credentials: 'include',
-    headers: { Accept: 'application/json' },
+let refreshRequest: Promise<string | null> | null = null
+
+async function refreshAccessToken(): Promise<string | null> {
+  const refreshToken = getRefreshToken()
+  if (!refreshToken) return null
+
+  const response = await fetch(`${BASE_URL}/auth/refresh`, {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refreshToken }),
   })
   if (!response.ok) {
-    throw new ApiError({
-      status: response.status,
-      code: 'antiforgery_unavailable',
-      detail: 'Could not start a secure session.',
-    })
+    clearAuthTokens()
+    return null
   }
-  const body = (await response.json()) as { token: string }
-  return body.token
+
+  const tokens = (await response.json()) as {
+    accessToken: string
+    refreshToken: string
+    expiresAt: string
+    persistent: boolean
+  }
+  storeAuthTokens(tokens)
+  return tokens.accessToken
 }
 
-export async function ensureCsrfToken(): Promise<string> {
-  if (csrfToken) return csrfToken
-  csrfRequest ??= fetchCsrfToken().then((token) => {
-    csrfToken = token
-    csrfRequest = null
-    return token
+function refreshOnce(): Promise<string | null> {
+  refreshRequest ??= refreshAccessToken().finally(() => {
+    refreshRequest = null
   })
-  return csrfRequest
-}
-
-export function resetCsrfToken(): void {
-  csrfToken = null
-  csrfRequest = null
+  return refreshRequest
 }
 
 async function parse<T>(response: Response): Promise<T> {
@@ -73,30 +73,42 @@ async function parse<T>(response: Response): Promise<T> {
   return json as T
 }
 
+function authHeaders(): Record<string, string> {
+  const token = getAccessToken()
+  return token ? { Authorization: `Bearer ${token}` } : {}
+}
+
+function isAuthPath(path: string): boolean {
+  return path === '/auth/login' || path === '/auth/refresh'
+}
+
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const method = options.method ?? 'GET'
-  const headers: Record<string, string> = { Accept: 'application/json', ...options.headers }
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    ...authHeaders(),
+    ...options.headers,
+  }
   if (options.body !== undefined) headers['Content-Type'] = 'application/json'
-  if (method !== 'GET') headers['X-XSRF-TOKEN'] = await ensureCsrfToken()
 
   const send = () =>
     fetch(buildUrl(path, options.query), {
       method,
-      headers,
-      credentials: 'include',
+      headers: {
+        ...headers,
+        ...authHeaders(),
+      },
+      credentials: 'omit',
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
       signal: options.signal,
     })
 
   let response = await send()
 
-  // A stale antiforgery token can be rotated by the server; refresh once and retry.
-  if (method !== 'GET' && response.status === 400) {
-    const clone = response.clone()
-    const body = (await clone.json().catch(() => ({}))) as ProblemDetails
-    if (body.code === 'antiforgery_invalid') {
-      resetCsrfToken()
-      headers['X-XSRF-TOKEN'] = await ensureCsrfToken()
+  if (response.status === 401 && !isAuthPath(path)) {
+    const token = await refreshOnce()
+    if (token) {
+      headers.Authorization = `Bearer ${token}`
       response = await send()
     }
   }
@@ -106,8 +118,8 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 
 export async function apiBlob(path: string, query?: Record<string, unknown>): Promise<Blob> {
   const response = await fetch(buildUrl(path, query), {
-    credentials: 'include',
-    headers: { Accept: 'text/csv' },
+    credentials: 'omit',
+    headers: { Accept: 'text/csv', ...authHeaders() },
   })
   if (!response.ok) {
     const text = await response.text()

@@ -79,25 +79,25 @@ public static class GetTodos
         public async Task<ErrorOr<Response>> Handle(Request request, CancellationToken cancellationToken)
         {
             if (currentUser.UserId is not Guid userId)
-                return (Error.Unauthorized("unauthenticated", "Authentication is required."));
+                return Error.Unauthorized("unauthenticated", "Authentication is required.");
             if (request.Page < 1)
-                return (Error.Validation("validation_failed", "Page must be at least 1."));
+                return Error.Validation("validation_failed", "Page must be at least 1.");
             if (request.PageSize is < 1 or > 100)
-                return (Error.Validation("validation_failed", "Page size must be between 1 and 100."));
+                return Error.Validation("validation_failed", "Page size must be between 1 and 100.");
 
             string[] allowedSorts = ["dueAt", "createdAt", "updatedAt", "priority", "title", "status"];
             if (!allowedSorts.Contains(request.Sort, StringComparer.OrdinalIgnoreCase))
-                return (Error.Validation("invalid_sort_field", "The sort field is not supported."));
+                return Error.Validation("invalid_sort_field", "The sort field is not supported.");
             if (request.Direction is not ("asc" or "desc"))
-                return (Error.Validation("validation_failed", "Direction must be asc or desc."));
+                return Error.Validation("validation_failed", "Direction must be asc or desc.");
 
             string scope = string.IsNullOrWhiteSpace(request.Scope) ? "all" : request.Scope.Trim().ToLowerInvariant();
             if (scope is not ("all" or "personal" or "workspace"))
-                return (Error.Validation("validation_failed", "Scope must be all, personal or workspace."));
+                return Error.Validation("validation_failed", "Scope must be all, personal or workspace.");
 
             string state = string.IsNullOrWhiteSpace(request.State) ? "active" : request.State.Trim().ToLowerInvariant();
             if (state is not ("active" or "archived" or "deleted"))
-                return (Error.Validation("validation_failed", "State must be active, archived or deleted."));
+                return Error.Validation("validation_failed", "State must be active, archived or deleted.");
 
             if (!TryParseEnums(request.Priority, "Priority", out TodoPriority[] priorities, out Error? priorityError))
                 return priorityError!.Value;
@@ -106,7 +106,7 @@ public static class GetTodos
 
             string tagMode = string.IsNullOrWhiteSpace(request.TagMode) ? "any" : request.TagMode.Trim().ToLowerInvariant();
             if (tagMode is not ("any" or "all"))
-                return (Error.Validation("validation_failed", "Tag mode must be any or all."));
+                return Error.Validation("validation_failed", "Tag mode must be any or all.");
 
             DateTimeOffset now = timeProvider.GetUtcNow();
             IQueryable<TodoItem> query;
@@ -139,7 +139,7 @@ public static class GetTodos
             else if (scope == "workspace")
             {
                 if (request.WorkspaceId is not Guid workspaceId)
-                    return (Error.Validation("validation_failed", "workspaceId is required when scope is workspace."));
+                    return Error.Validation("validation_failed", "workspaceId is required when scope is workspace.");
                 Membership? membership = await workspaceAccess.GetMembershipAsync(workspaceId, userId, cancellationToken);
                 if (membership is null || !workspaceAccess.Has(membership, WorkspacePermission.TodoView))
                     return Hidden();
@@ -151,7 +151,7 @@ public static class GetTodos
             {
                 string q = search.Trim();
                 if (q.Length > 100)
-                    return (Error.Validation("validation_failed", "Search text cannot exceed 100 characters."));
+                    return Error.Validation("validation_failed", "Search text cannot exceed 100 characters.");
                 query = query.Where(todo =>
                     EF.Functions
                         .ToTsVector("simple", todo.Title + " " + (todo.Description ?? string.Empty))
@@ -212,7 +212,7 @@ public static class GetTodos
                 .ToListAsync(cancellationToken);
 
             int totalPages = (int)Math.Ceiling(totalCount / (double)request.PageSize);
-            return (new Response(items, request.Page, request.PageSize, totalCount, totalPages));
+            return new Response(items, request.Page, request.PageSize, totalCount, totalPages);
         }
 
         private static bool TryParseEnums<TEnum>(
@@ -247,6 +247,6 @@ public static class GetTodos
         }
 
         private static ErrorOr<Response> Hidden() =>
-            (Error.NotFound("not_found", "The requested workspace was not found."));
+            Error.NotFound("not_found", "The requested workspace was not found.");
     }
 }

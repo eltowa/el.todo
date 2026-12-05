@@ -49,15 +49,15 @@ public sealed class CompleteTodoTests(PostgresApiFixture fixture) : TodoTestBase
     }
 
     [Fact]
-    public async Task CompleteRequiresAuthenticationAndAntiforgery()
+    public async Task CompleteRequiresAuthenticationButNotAntiforgery()
     {
         await RegisterLoginAsync("complete-security@example.com");
         string token = await IssueAntiforgeryTokenAsync();
         Uri location = await CreateTodoAsync(token, "Security");
 
-        using HttpRequestMessage missing = new(HttpMethod.Post, location.ToString().TrimEnd('/') + "/complete");
-        using HttpResponseMessage missingResponse = await Client.SendAsync(missing);
-        Assert.Equal(HttpStatusCode.BadRequest, missingResponse.StatusCode);
+        using HttpRequestMessage request = new(HttpMethod.Post, location.ToString().TrimEnd('/') + "/complete");
+        using HttpResponseMessage response = await Client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     private async Task<Uri> CreateTodoAsync(string token, string title)

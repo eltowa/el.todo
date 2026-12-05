@@ -61,11 +61,11 @@ public static class RegisterUser
             if (!limiter.TryAcquire(ip, request.Email, "register"))
             {
                 http.Response.Headers.RetryAfter = limiter.RetryAfterSeconds(ip, request.Email, "register").ToString();
-                return (Error.Custom(429, "rate_limited", "Too many requests."));
+                return Error.Custom(429, "rate_limited", "Too many requests.");
             }
             string email = request.Email.Trim().ToLowerInvariant();
             if (await users.FindByEmailAsync(email) is not null)
-                return (Error.Conflict("email_already_registered", "The email address is already registered."));
+                return Error.Conflict("email_already_registered", "The email address is already registered.");
 
             var user = TodoIdentityUser.Create(request.DisplayName.Trim(), timeProvider.GetUtcNow());
             user.Id = Guid.CreateVersion7();
@@ -88,7 +88,7 @@ public static class RegisterUser
             audit.Security(SecurityAuditType.AccountRegistered, user.Id, user.Id);
             await db.SaveChangesAsync(cancellationToken);
             await emailSender.SendConfirmationAsync(email, token, cancellationToken);
-            return (new Response(user.Id));
+            return new Response(user.Id);
         }
     }
 }

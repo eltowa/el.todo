@@ -142,7 +142,7 @@ public static class UpdateTodo
         public async Task<ErrorOr<Response>> Handle(Guid id, Request request, string ifMatch, CancellationToken cancellationToken)
         {
             if (currentUser.UserId is not Guid userId)
-                return (Error.Unauthorized("unauthenticated", "Authentication is required."));
+                return Error.Unauthorized("unauthenticated", "Authentication is required.");
 
             TodoItem? todo = await db.TodoItems.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
             if (todo is null)
@@ -152,23 +152,23 @@ public static class UpdateTodo
             if (accessResult.View != AccessDecision.Allowed)
                 return Hidden();
             if (accessResult.Membership?.WorkspaceStatus == WorkspaceStatus.Archived)
-                return (Error.Conflict("workspace_archived", "The workspace is archived."));
+                return Error.Conflict("workspace_archived", "The workspace is archived.");
             if (todo.ArchivedAt is not null)
-                return (Error.Conflict("todo_archived", "The todo is archived."));
+                return Error.Conflict("todo_archived", "The todo is archived.");
             if (accessResult.Edit != AccessDecision.Allowed)
-                return (Error.Forbidden("permission_denied", "You cannot edit this todo."));
+                return Error.Forbidden("permission_denied", "You cannot edit this todo.");
 
             if (request.WorkspaceIdSet && request.WorkspaceId != todo.WorkspaceId)
-                return (Error.Validation("workspace_immutable", "A todo's workspace cannot be changed."));
+                return Error.Validation("workspace_immutable", "A todo's workspace cannot be changed.");
 
             if (!TryParseEtag(ifMatch, out uint version) || todo.Version != version)
-                return (Error.Conflict("concurrency_conflict", "The todo has changed."));
+                return Error.Conflict("concurrency_conflict", "The todo has changed.");
 
             if (request.CategoryIdSet && request.CategoryId is Guid categoryId)
             {
                 ErrorOr<bool> categoryResult = await ValidateCategoryAsync(categoryId, todo.WorkspaceId, userId, cancellationToken);
                 if (categoryResult.IsError)
-                    return (categoryResult.FirstError);
+                    return categoryResult.FirstError;
             }
 
             DateTimeOffset now = timeProvider.GetUtcNow();
@@ -184,7 +184,7 @@ public static class UpdateTodo
                 if (request.TitleSet)
                 {
                     if (request.Title is null)
-                        return (Error.Validation("todo_title_invalid", "Title must contain 1 to 200 characters."));
+                        return Error.Validation("todo_title_invalid", "Title must contain 1 to 200 characters.");
                     todo.UpdateTitle(request.Title, now);
                 }
                 if (request.DescriptionSet) todo.UpdateDescription(request.Description, now);
@@ -194,7 +194,7 @@ public static class UpdateTodo
                     if (priorityElement.ValueKind != JsonValueKind.String
                         || !Enum.TryParse<TodoPriority>(priorityElement.GetString(), true, out TodoPriority priority)
                         || !Enum.IsDefined(priority))
-                        return (Error.Validation("invalid_priority", "Priority is invalid."));
+                        return Error.Validation("invalid_priority", "Priority is invalid.");
                     todo.UpdatePriority(priority, now);
                 }
                 if (request.StatusSet && request.Status.HasValue)
@@ -203,9 +203,9 @@ public static class UpdateTodo
                     if (statusElement.ValueKind != JsonValueKind.String
                         || !Enum.TryParse<TodoStatus>(statusElement.GetString(), true, out TodoStatus status)
                         || !Enum.IsDefined(status))
-                        return (Error.Validation("invalid_status", "Status is invalid."));
+                        return Error.Validation("invalid_status", "Status is invalid.");
                     if (status == TodoStatus.Completed)
-                        return (Error.Validation("use_complete_endpoint", "Use the dedicated complete endpoint."));
+                        return Error.Validation("use_complete_endpoint", "Use the dedicated complete endpoint.");
                     todo.UpdateStatusForPatch(status, now);
                 }
                 if (request.DueAtSet) todo.UpdateDueAt(request.DueAt, now);
@@ -221,7 +221,7 @@ public static class UpdateTodo
                     titleBefore, descriptionBefore, priorityBefore, statusBefore, dueAtBefore, categoryBefore, todo);
                 if (changedFields.Count == 0)
                 {
-                    return (Respond(todo));
+                    return Respond(todo);
                 }
 
                 activityWriter.Add(todo.Id, todo.WorkspaceId, userId, ActivityType.TodoUpdated, new { fields = changedFields });
@@ -229,17 +229,17 @@ public static class UpdateTodo
                     await reminderScheduler.OnTodoDueChangedAsync(todo, cancellationToken);
 
                 await db.SaveChangesAsync(cancellationToken);
-                return (Respond(todo));
+                return Respond(todo);
             }
             catch (DbUpdateConcurrencyException)
             {
-                return (Error.Conflict("concurrency_conflict", "The todo has changed."));
+                return Error.Conflict("concurrency_conflict", "The todo has changed.");
             }
             catch (InvalidOperationException ex)
             {
                 if (ex.Message == "use_complete_endpoint")
-                    return (Error.Validation("use_complete_endpoint", "Use the dedicated complete endpoint."));
-                return (Error.Conflict("invalid_state_transition", ex.Message));
+                    return Error.Validation("use_complete_endpoint", "Use the dedicated complete endpoint.");
+                return Error.Conflict("invalid_state_transition", ex.Message);
             }
         }
 
@@ -269,7 +269,7 @@ public static class UpdateTodo
                     return CategoryHidden();
             }
 
-            return (true);
+            return true;
         }
 
         private static List<string> ChangedFields(
@@ -296,13 +296,13 @@ public static class UpdateTodo
                 todo.DueAt, todo.WorkspaceId, todo.CategoryId, todo.UpdatedAt, todo.Version);
 
         private static ErrorOr<bool> CategoryHidden() =>
-            (Error.NotFound("not_found", "The requested category was not found."));
+            Error.NotFound("not_found", "The requested category was not found.");
 
         private static ErrorOr<bool> ScopeMismatch() =>
-            (Error.Validation("category_scope_mismatch", "The category scope does not match the todo scope."));
+            Error.Validation("category_scope_mismatch", "The category scope does not match the todo scope.");
 
         private static ErrorOr<Response> Hidden() =>
-            (Error.NotFound("not_found", "The requested todo was not found."));
+            Error.NotFound("not_found", "The requested todo was not found.");
 
         private static bool TryParseEtag(string value, out uint version)
         {

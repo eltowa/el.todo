@@ -19,14 +19,13 @@ namespace Integration.Security;
 public sealed class R2GateTests(PostgresApiFixture fixture) : TodoTestBase(fixture)
 {
     [Fact]
-    public async Task Workspace_mutations_require_antiforgery()
+    public async Task Workspace_mutations_do_not_require_antiforgery()
     {
-        await RegisterLoginAsync("r2-csrf@example.com");
+        await RegisterLoginAsync("r2-no-csrf@example.com");
 
-        using HttpResponseMessage missing = await Client.PostAsJsonAsync("/api/v1/workspaces", new { name = "No token" });
-        Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
-        var problem = await missing.Content.ReadFromJsonAsync<Problem>(TestContext.Current.CancellationToken);
-        Assert.Equal("antiforgery_invalid", problem!.Code);
+        using HttpResponseMessage created = await Client.PostAsJsonAsync("/api/v1/workspaces", new { name = "No token" });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        Assert.NotNull(created.Headers.Location);
     }
 
     [Fact]
@@ -154,5 +153,4 @@ public sealed class R2GateTests(PostgresApiFixture fixture) : TodoTestBase(fixtu
 
     private sealed record RegisterResponse(Guid UserId);
     private sealed record AntiforgeryResponse(string Token);
-    private sealed record Problem(string Code);
 }

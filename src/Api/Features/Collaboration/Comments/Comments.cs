@@ -40,6 +40,7 @@ public static class AddComment
                 Request request,
                 AppDbContext db,
                 ITodoAccess access,
+                IWorkspaceAccess workspaceAccess,
                 ICurrentUser current,
                 IActivityWriter activity,
                 INotificationWriter notify,
@@ -59,7 +60,7 @@ public static class AddComment
                 if (todo.WorkspaceId is null)
                     return Results.Json(Error.Validation("personal_todo_not_commentable", "Personal todos cannot be commented on.").ToProblemDetails(http), statusCode: 400);
                 Membership? membership = accessResult.Membership;
-                if (membership is null || !RolePermissions.Has(membership.Role, WorkspacePermission.CommentCreate))
+                if (membership is null || !workspaceAccess.Has(membership, WorkspacePermission.CommentCreate))
                     return Results.Json(Error.Forbidden("permission_denied", "You cannot comment on this todo.").ToProblemDetails(http), statusCode: 403);
                 if (todo.ArchivedAt is not null)
                     return Results.Json(Error.Conflict("todo_archived", "The todo is archived.").ToProblemDetails(http), statusCode: 409);
@@ -93,8 +94,8 @@ public static class AddComment
         Guid[] mentions,
         CancellationToken cancellationToken)
     {
-        if (mentions.Length == 0) return (true);
-        if (mentions.Length > 20) return (Error.Validation("invalid_mention", "At most 20 mentions are allowed."));
+        if (mentions.Length == 0) return true;
+        if (mentions.Length > 20) return Error.Validation("invalid_mention", "At most 20 mentions are allowed.");
 
         Guid workspaceId = todo.WorkspaceId!.Value;
         foreach (Guid mention in mentions)
@@ -103,7 +104,7 @@ public static class AddComment
                 member => member.WorkspaceId == workspaceId && member.UserId == mention && member.Status == WorkspaceMemberStatus.Active,
                 cancellationToken);
             if (!isMember)
-                return (Error.Validation("invalid_mention", "A mentioned user is not an active member."));
+                return Error.Validation("invalid_mention", "A mentioned user is not an active member.");
 
             WorkspaceRole role = await db.WorkspaceMembers.AsNoTracking()
                 .Where(member => member.WorkspaceId == workspaceId && member.UserId == mention && member.Status == WorkspaceMemberStatus.Active)
@@ -114,11 +115,11 @@ public static class AddComment
                     assignee => assignee.TodoId == todo.Id && assignee.AssigneeUserId == mention && assignee.UnassignedAt == null,
                     cancellationToken);
                 if (!assigned)
-                    return (Error.Validation("invalid_mention", "A mentioned guest is not assigned to the todo."));
+                    return Error.Validation("invalid_mention", "A mentioned guest is not assigned to the todo.");
             }
         }
 
-        return (true);
+        return true;
     }
 
     internal static async Task NotifyRecipientsAsync(
@@ -209,6 +210,7 @@ public static class UpdateComment
                 Request request,
                 AppDbContext db,
                 ITodoAccess access,
+                IWorkspaceAccess workspaceAccess,
                 ICurrentUser current,
                 IActivityWriter activity,
                 INotificationWriter notify,
@@ -229,7 +231,7 @@ public static class UpdateComment
                 TodoComment? comment = await db.TodoComments.FirstOrDefaultAsync(row => row.Id == cid && row.TodoId == id, cancellationToken);
                 if (comment is null || comment.DeletedAt is not null) return Results.NotFound();
 
-                bool canModerate = accessResult.Membership is not null && RolePermissions.Has(accessResult.Membership.Role, WorkspacePermission.CommentModerate);
+                bool canModerate = accessResult.Membership is not null && workspaceAccess.Has(accessResult.Membership, WorkspacePermission.CommentModerate);
                 if (comment.AuthorUserId != actorId && !canModerate)
                     return Results.Json(Error.Forbidden("permission_denied", "You cannot edit this comment.").ToProblemDetails(http), statusCode: 403);
 
@@ -289,6 +291,7 @@ public static class DeleteComment
                 Guid cid,
                 AppDbContext db,
                 ITodoAccess access,
+                IWorkspaceAccess workspaceAccess,
                 ICurrentUser current,
                 IActivityWriter activity,
                 IAntiforgery antiforgery,
@@ -309,7 +312,7 @@ public static class DeleteComment
                 if (comment is null) return Results.NotFound();
                 if (comment.DeletedAt is not null) return Results.NoContent();
 
-                bool canModerate = accessResult.Membership is not null && RolePermissions.Has(accessResult.Membership.Role, WorkspacePermission.CommentModerate);
+                bool canModerate = accessResult.Membership is not null && workspaceAccess.Has(accessResult.Membership, WorkspacePermission.CommentModerate);
                 if (comment.AuthorUserId != actorId && !canModerate)
                     return Results.Json(Error.Forbidden("permission_denied", "You cannot delete this comment.").ToProblemDetails(http), statusCode: 403);
 

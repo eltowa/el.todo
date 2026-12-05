@@ -80,7 +80,8 @@ public static class GetMemberPermissions
         var permissions = new List<WorkspacePermission>(names.Count);
         foreach (string name in names)
         {
-            if (Enum.TryParse(name, ignoreCase: false, out WorkspacePermission permission))
+            if (Enum.TryParse(name, ignoreCase: false, out WorkspacePermission permission)
+                && Enum.IsDefined(permission))
             {
                 permissions.Add(permission);
             }
@@ -130,7 +131,9 @@ public static class AssignMemberRole
                         statusCode: 403);
                 }
 
-                if (!Enum.TryParse<WorkspaceRole>(request.Role, ignoreCase: true, out WorkspaceRole role) || role == WorkspaceRole.Owner)
+                if (!Enum.TryParse<WorkspaceRole>(request.Role, ignoreCase: true, out WorkspaceRole role)
+                    || !Enum.IsDefined(role)
+                    || role == WorkspaceRole.Owner)
                 {
                     return Results.Json(
                         Error.Validation("invalid_role", "The role is invalid.").ToProblemDetails(http),
@@ -247,14 +250,16 @@ public static class ReplaceMemberGrants
                 var seen = new HashSet<WorkspacePermission>();
                 foreach (GrantInput grant in request.Grants ?? [])
                 {
-                    if (!Enum.TryParse(grant.Permission, ignoreCase: false, out WorkspacePermission permission))
+                    if (!Enum.TryParse(grant.Permission, ignoreCase: false, out WorkspacePermission permission)
+                        || !Enum.IsDefined(permission))
                     {
                         return Results.Json(
                             Error.Validation("grant_permission_invalid", $"Unknown permission '{grant.Permission}'.").ToProblemDetails(http),
                             statusCode: 400);
                     }
 
-                    if (!Enum.TryParse(grant.Effect, ignoreCase: false, out GrantEffect effect))
+                    if (!Enum.TryParse(grant.Effect, ignoreCase: false, out GrantEffect effect)
+                        || !Enum.IsDefined(effect))
                     {
                         return Results.Json(
                             Error.Validation("grant_effect_invalid", "Effect must be Grant or Deny.").ToProblemDetails(http),

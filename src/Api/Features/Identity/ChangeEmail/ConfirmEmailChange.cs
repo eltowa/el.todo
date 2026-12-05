@@ -65,19 +65,19 @@ public static class ConfirmEmailChange
         public async Task<ErrorOr<bool>> Handle(Request request, CancellationToken cancellationToken)
         {
             if (current.UserId is not Guid userId)
-                return (Error.Unauthorized("unauthenticated", "Authentication is required."));
+                return Error.Unauthorized("unauthenticated", "Authentication is required.");
 
             TodoIdentityUser? user = await users.FindByIdAsync(userId.ToString());
             if (user is null)
-                return (Error.Unauthorized("unauthenticated", "Authentication is required."));
+                return Error.Unauthorized("unauthenticated", "Authentication is required.");
 
             string newEmail = request.NewEmail.Trim().ToLowerInvariant();
             if (string.Equals(user.Email, newEmail, StringComparison.OrdinalIgnoreCase) && user.EmailConfirmed)
-                return (true);
+                return true;
 
             IdentityResult changed = await users.ChangeEmailAsync(user, newEmail, request.Token);
             if (!changed.Succeeded)
-                return (Error.Validation("token_invalid", "The email change token is invalid."));
+                return Error.Validation("token_invalid", "The email change token is invalid.");
 
             user.EmailConfirmed = true;
             await users.UpdateAsync(user);
@@ -93,7 +93,7 @@ public static class ConfirmEmailChange
             await sessions.RevokeAllAsync(user.Id, current.SessionId, "EmailChanged", timeProvider.GetUtcNow(), cancellationToken);
             audit.Security(SecurityAuditType.EmailChanged, user.Id, user.Id);
             await db.SaveChangesAsync(cancellationToken);
-            return (true);
+            return true;
         }
     }
 }

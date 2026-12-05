@@ -1,5 +1,6 @@
 using System.Security.Claims;
 
+using Api.Domain.Identity;
 using Api.Services;
 
 namespace Api.Infrastructure.Security;
@@ -38,6 +39,18 @@ public sealed class CurrentUser : ICurrentUser
     public bool HasMfa =>
         Principal?.FindAll("amr").Any(claim =>
             string.Equals(claim.Value, "mfa", StringComparison.OrdinalIgnoreCase)) == true;
+
+    public IReadOnlyList<string> Permissions =>
+        _httpContextAccessor.HttpContext?.Items[PermissionClaimsMiddleware.ItemKey] as IReadOnlyList<string>
+        ?? Principal?.FindAll(PermissionDefinition.ClaimType)
+            .Select(claim => claim.Value)
+            .Where(value => !string.IsNullOrWhiteSpace(value))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray()
+        ?? [];
+
+    public bool HasPermission(string permission) =>
+        Permissions.Contains(permission, StringComparer.Ordinal);
 
     private ClaimsPrincipal? Principal =>
         HttpUser?.Identity?.IsAuthenticated == true ? HttpUser : null;

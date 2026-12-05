@@ -68,22 +68,22 @@ public static class DeleteAccount
         public async Task<ErrorOr<Response>> Handle(Request request, CancellationToken cancellationToken)
         {
             if (current.UserId is not Guid userId)
-                return (Error.Unauthorized("unauthenticated", "Authentication is required."));
+                return Error.Unauthorized("unauthenticated", "Authentication is required.");
 
             TodoIdentityUser? user = await users.FindByIdAsync(userId.ToString());
             if (user is null)
-                return (Error.Unauthorized("unauthenticated", "Authentication is required."));
+                return Error.Unauthorized("unauthenticated", "Authentication is required.");
 
             if (!await users.CheckPasswordAsync(user, request.Password))
-                return (Error.Validation("invalid_password", "The password is invalid."));
+                return Error.Validation("invalid_password", "The password is invalid.");
 
             if (!string.Equals(request.Confirmation.Trim(), user.Email, StringComparison.OrdinalIgnoreCase))
-                return (Error.Validation("validation_failed", "The confirmation text does not match."));
+                return Error.Validation("validation_failed", "The confirmation text does not match.");
 
             bool ownsWorkspaces = await db.Workspaces.AsNoTracking()
                 .AnyAsync(workspace => workspace.OwnerUserId == userId && workspace.Status != Api.Domain.Workspaces.WorkspaceStatus.Deleted, cancellationToken);
             if (ownsWorkspaces)
-                return (Error.Conflict("owns_workspaces", "Transfer or delete your workspaces before deleting your account."));
+                return Error.Conflict("owns_workspaces", "Transfer or delete your workspaces before deleting your account.");
 
             DateTimeOffset now = timeProvider.GetUtcNow();
             user.RequestDeletion(now);
@@ -93,7 +93,7 @@ public static class DeleteAccount
             await db.SaveChangesAsync(cancellationToken);
 
             int graceDays = configuration.GetValue("Identity:DeletionGraceDays", 30);
-            return (new Response(now.AddDays(graceDays)));
+            return new Response(now.AddDays(graceDays));
         }
     }
 }

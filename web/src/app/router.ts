@@ -3,6 +3,12 @@ import { registerGuards } from './guards'
 
 const routes: RouteRecordRaw[] = [
   {
+    path: '/auth/callback',
+    name: 'auth-callback',
+    component: () => import('@/features/auth/AuthCallbackView.vue'),
+    meta: { public: true },
+  },
+  {
     path: '/login',
     name: 'login',
     component: () => import('@/features/auth/LoginView.vue'),

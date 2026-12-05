@@ -1,0 +1,20 @@
+<Project>
+  <!--
+    Imported after every project file, so these values win over project defaults.
+    Keep repository-wide build targets here as well.
+  -->
+  <PropertyGroup>
+    <!-- Nothing in this repository is published as a NuGet package. -->
+    <IsPackable Condition="'$(IsPackable)' == ''">false</IsPackable>
+  </PropertyGroup>
+
+  <!-- Guard against a project being built without the repository defaults. -->
+  <Target Name="ValidateRepositoryBuild" BeforeTargets="PrepareForBuild" Condition="'$(TargetFramework)' == ''">
+    <Error Text="TargetFramework is not set for $(MSBuildProjectName). Build through the repository Directory.Build.props." />
+  </Target>
+
+  <!-- Make CI logs explicit about the framework each project targets. -->
+  <Target Name="ReportTargetFramework" AfterTargets="Build" Condition="'$(CI)' == 'true'">
+    <Message Importance="high" Text="Built $(MSBuildProjectName) for $(TargetFramework) ($(Configuration))." />
+  </Target>
+</Project>

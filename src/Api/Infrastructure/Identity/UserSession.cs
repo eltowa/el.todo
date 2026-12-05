@@ -10,6 +10,8 @@ public sealed class UserSession
     public Guid UserId { get; private set; }
     public TodoIdentityUser User { get; private set; } = default!;
     public string SecurityStamp { get; private set; } = string.Empty;
+    public string? RefreshTokenHash { get; private set; }
+    public DateTimeOffset? RefreshTokenExpiresAt { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset LastSeenAt { get; private set; }
     public DateTimeOffset ExpiresAt { get; private set; }
@@ -44,6 +46,12 @@ public sealed class UserSession
     }
 
     public void UpdateSecurityStamp(string securityStamp) => SecurityStamp = securityStamp;
+
+    public void SetRefreshToken(string refreshTokenHash, DateTimeOffset expiresAt)
+    {
+        RefreshTokenHash = refreshTokenHash;
+        RefreshTokenExpiresAt = expiresAt;
+    }
 
     public void MarkSeen(DateTimeOffset now) => LastSeenAt = now;
 

@@ -55,7 +55,7 @@ public static class CompleteTodo
         public async Task<ErrorOr<Response>> Handle(Guid id, CancellationToken cancellationToken)
         {
             if (currentUser.UserId is not Guid userId)
-                return (Error.Unauthorized("unauthenticated", "Authentication is required."));
+                return Error.Unauthorized("unauthenticated", "Authentication is required.");
 
             TodoItem? todo = await db.TodoItems.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
             if (todo is null)
@@ -65,11 +65,11 @@ public static class CompleteTodo
             if (accessResult.View != AccessDecision.Allowed)
                 return Hidden();
             if (accessResult.Membership?.WorkspaceStatus == WorkspaceStatus.Archived)
-                return (Error.Conflict("workspace_archived", "The workspace is archived."));
+                return Error.Conflict("workspace_archived", "The workspace is archived.");
             if (todo.ArchivedAt is not null)
-                return (Error.Conflict("todo_archived", "The todo is archived."));
+                return Error.Conflict("todo_archived", "The todo is archived.");
             if (accessResult.Edit != AccessDecision.Allowed)
-                return (Error.Forbidden("permission_denied", "You cannot complete this todo."));
+                return Error.Forbidden("permission_denied", "You cannot complete this todo.");
 
             try
             {
@@ -84,18 +84,18 @@ public static class CompleteTodo
             }
             catch (DbUpdateConcurrencyException)
             {
-                return (Error.Conflict("concurrency_conflict", "The todo has changed."));
+                return Error.Conflict("concurrency_conflict", "The todo has changed.");
             }
             catch (InvalidOperationException ex)
             {
-                return (Error.Conflict("invalid_state_transition", ex.Message));
+                return Error.Conflict("invalid_state_transition", ex.Message);
             }
         }
 
         private static ErrorOr<Response> Ok(TodoItem todo) =>
-            (new Response(todo.Id, todo.Status, todo.CompletedAt, todo.CompletedByUserId, todo.UpdatedAt, todo.Version));
+            new Response(todo.Id, todo.Status, todo.CompletedAt, todo.CompletedByUserId, todo.UpdatedAt, todo.Version);
 
         private static ErrorOr<Response> Hidden() =>
-            (Error.NotFound("not_found", "The requested todo was not found."));
+            Error.NotFound("not_found", "The requested todo was not found.");
     }
 }

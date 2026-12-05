@@ -18,7 +18,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261202080714_PlanningModules";
+    public override string LastMigrationId => "20261205100200_AddIdentityPermissionCatalogue";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -269,6 +269,235 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasDatabaseName("ix_watcher_user");
 
                 b.ToTable("todo_watchers", "app");
+            });
+
+        modelBuilder.Entity("Api.Domain.Identity.PermissionDefinition", b =>
+            {
+                b.Property<string>("Name")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("name");
+
+                b.Property<string>("Category")
+                    .IsRequired()
+                    .HasMaxLength(50)
+                    .HasColumnType("character varying(50)")
+                    .HasColumnName("category");
+
+                b.Property<string>("Description")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("description");
+
+                b.Property<int>("SortOrder")
+                    .HasColumnType("integer")
+                    .HasColumnName("sort_order");
+
+                b.HasKey("Name")
+                    .HasName("pk_permission_definitions");
+
+                b.ToTable("permission_definitions", "app", t =>
+                    {
+                        t.HasCheckConstraint("ck_permission_category", "char_length(category) BETWEEN 1 AND 50");
+
+                        t.HasCheckConstraint("ck_permission_description", "char_length(description) BETWEEN 1 AND 500");
+
+                        t.HasCheckConstraint("ck_permission_name", "char_length(name) BETWEEN 1 AND 100");
+
+                        t.HasCheckConstraint("ck_permission_sort", "sort_order >= 0");
+                    });
+
+                b.HasData(
+                    new
+                    {
+                        Name = "platform.users.view",
+                        Category = "Platform",
+                        Description = "View platform users.",
+                        SortOrder = 1
+                    },
+                    new
+                    {
+                        Name = "platform.users.manage",
+                        Category = "Platform",
+                        Description = "Disable, reactivate or edit platform users.",
+                        SortOrder = 2
+                    },
+                    new
+                    {
+                        Name = "platform.roles.manage",
+                        Category = "Platform",
+                        Description = "Assign global Identity roles to users.",
+                        SortOrder = 3
+                    },
+                    new
+                    {
+                        Name = "platform.permissions.view",
+                        Category = "Platform",
+                        Description = "View permission definitions and assignments.",
+                        SortOrder = 4
+                    },
+                    new
+                    {
+                        Name = "platform.permissions.manage",
+                        Category = "Platform",
+                        Description = "Assign permissions to roles and users.",
+                        SortOrder = 5
+                    },
+                    new
+                    {
+                        Name = "platform.audit.view",
+                        Category = "Platform",
+                        Description = "View security audit events.",
+                        SortOrder = 6
+                    },
+                    new
+                    {
+                        Name = "platform.email.view",
+                        Category = "Platform",
+                        Description = "View email delivery records.",
+                        SortOrder = 7
+                    },
+                    new
+                    {
+                        Name = "platform.workspaces.audit.view",
+                        Category = "Platform",
+                        Description = "View workspace audit events.",
+                        SortOrder = 8
+                    },
+                    new
+                    {
+                        Name = "workspace.update",
+                        Category = "Workspace",
+                        Description = "Rename or edit a workspace.",
+                        SortOrder = 20
+                    },
+                    new
+                    {
+                        Name = "workspace.archive",
+                        Category = "Workspace",
+                        Description = "Archive or restore a workspace.",
+                        SortOrder = 21
+                    },
+                    new
+                    {
+                        Name = "workspace.delete",
+                        Category = "Workspace",
+                        Description = "Delete a workspace.",
+                        SortOrder = 22
+                    },
+                    new
+                    {
+                        Name = "workspace.transfer",
+                        Category = "Workspace",
+                        Description = "Transfer workspace ownership.",
+                        SortOrder = 23
+                    },
+                    new
+                    {
+                        Name = "workspace.members.view",
+                        Category = "Members",
+                        Description = "View workspace members.",
+                        SortOrder = 30
+                    },
+                    new
+                    {
+                        Name = "workspace.members.invite",
+                        Category = "Members",
+                        Description = "Invite new workspace members.",
+                        SortOrder = 31
+                    },
+                    new
+                    {
+                        Name = "workspace.members.manage",
+                        Category = "Members",
+                        Description = "Change roles and remove members.",
+                        SortOrder = 32
+                    },
+                    new
+                    {
+                        Name = "workspace.todos.view",
+                        Category = "Todos",
+                        Description = "View todos.",
+                        SortOrder = 40
+                    },
+                    new
+                    {
+                        Name = "workspace.todos.create",
+                        Category = "Todos",
+                        Description = "Create todos.",
+                        SortOrder = 41
+                    },
+                    new
+                    {
+                        Name = "workspace.todos.update",
+                        Category = "Todos",
+                        Description = "Edit todos.",
+                        SortOrder = 42
+                    },
+                    new
+                    {
+                        Name = "workspace.todos.complete",
+                        Category = "Todos",
+                        Description = "Complete or reopen todos.",
+                        SortOrder = 43
+                    },
+                    new
+                    {
+                        Name = "workspace.todos.delete",
+                        Category = "Todos",
+                        Description = "Delete or restore todos.",
+                        SortOrder = 44
+                    },
+                    new
+                    {
+                        Name = "workspace.todos.assign",
+                        Category = "Todos",
+                        Description = "Assign todos to members.",
+                        SortOrder = 45
+                    },
+                    new
+                    {
+                        Name = "workspace.comments.create",
+                        Category = "Comments",
+                        Description = "Comment on todos.",
+                        SortOrder = 50
+                    },
+                    new
+                    {
+                        Name = "workspace.comments.moderate",
+                        Category = "Comments",
+                        Description = "Edit or delete other members' comments.",
+                        SortOrder = 51
+                    },
+                    new
+                    {
+                        Name = "workspace.organization.manage",
+                        Category = "Organization",
+                        Description = "Manage categories and tags.",
+                        SortOrder = 60
+                    },
+                    new
+                    {
+                        Name = "workspace.reports.view",
+                        Category = "Reports",
+                        Description = "View reports.",
+                        SortOrder = 70
+                    },
+                    new
+                    {
+                        Name = "workspace.reports.members",
+                        Category = "Reports",
+                        Description = "View per-member report data.",
+                        SortOrder = 71
+                    },
+                    new
+                    {
+                        Name = "workspace.reports.export",
+                        Category = "Reports",
+                        Description = "Export reports.",
+                        SortOrder = 72
+                    });
             });
 
         modelBuilder.Entity("Api.Domain.Identity.SecurityAuditEvent", b =>
@@ -2266,6 +2495,15 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("last_seen_at");
 
+                b.Property<DateTimeOffset?>("RefreshTokenExpiresAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("refresh_token_expires_at");
+
+                b.Property<string>("RefreshTokenHash")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("refresh_token_hash");
+
                 b.Property<DateTimeOffset?>("RevokedAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("revoked_at");
@@ -2290,6 +2528,11 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id")
                     .HasName("pk_user_sessions");
+
+                b.HasIndex("RefreshTokenHash")
+                    .IsUnique()
+                    .HasDatabaseName("ux_user_sessions_refresh")
+                    .HasFilter("refresh_token_hash IS NOT NULL");
 
                 b.HasIndex("UserId")
                     .HasDatabaseName("ix_user_sessions_active")

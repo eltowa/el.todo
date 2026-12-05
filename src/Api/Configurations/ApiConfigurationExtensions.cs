@@ -26,6 +26,8 @@ public static class ApiConfigurationExtensions
             options.SerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false));
         });
         builder.Services.AddHttpContextAccessor();
+        builder.Services.AddProblemDetails();
+        builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
         builder.Services.AddCarter();
         builder.Services.AddValidatorsFromAssemblyContaining<RegisterUser.Validator>();
         builder.Services.AddApiVersioning(options =>

@@ -11,11 +11,11 @@ public sealed class CorrelationIdMiddleware(RequestDelegate next)
         string correlationId = GetCorrelationId(context);
         context.TraceIdentifier = correlationId;
         context.Items[ItemKey] = correlationId;
+        // Security headers live in SecurityHeadersMiddleware; this middleware only
+        // owns correlation so both concerns can evolve independently.
         context.Response.OnStarting(() =>
         {
             context.Response.Headers[ResponseHeaderName] = correlationId;
-            context.Response.Headers["X-Content-Type-Options"] = "nosniff";
-            context.Response.Headers["Referrer-Policy"] = "no-referrer";
             return Task.CompletedTask;
         });
 

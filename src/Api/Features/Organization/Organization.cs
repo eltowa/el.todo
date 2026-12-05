@@ -390,13 +390,13 @@ internal static class ScopeHelper
         CancellationToken cancellationToken)
     {
         if (workspaceId is not Guid ws)
-            return (new ScopeResolution(OrganizationScope.Personal, userId, null));
+            return new ScopeResolution(OrganizationScope.Personal, userId, null);
 
         Membership? membership = await access.GetMembershipAsync(ws, userId, cancellationToken);
-        if (membership is null) return (Error.NotFound("not_found", "The workspace was not found."));
+        if (membership is null) return Error.NotFound("not_found", "The workspace was not found.");
         if (!access.Has(membership, WorkspacePermission.OrganizationManage))
-            return (Error.Forbidden("permission_denied", "You cannot manage organization data."));
-        return (new ScopeResolution(OrganizationScope.Workspace, null, ws));
+            return Error.Forbidden("permission_denied", "You cannot manage organization data.");
+        return new ScopeResolution(OrganizationScope.Workspace, null, ws);
     }
 
     public static async Task<ErrorOr<bool>> AuthorizeOwnerAsync(
@@ -409,14 +409,14 @@ internal static class ScopeHelper
     {
         if (workspaceId is not Guid ws)
             return ownerUserId == userId
-                ? (true)
-                : (Error.NotFound("not_found", "The resource was not found."));
+                ? true
+                : Error.NotFound("not_found", "The resource was not found.");
 
         Membership? membership = await access.GetMembershipAsync(ws, userId, cancellationToken);
-        if (membership is null) return (Error.NotFound("not_found", "The resource was not found."));
+        if (membership is null) return Error.NotFound("not_found", "The resource was not found.");
         return access.Has(membership, WorkspacePermission.OrganizationManage)
-            ? (true)
-            : (Error.Forbidden("permission_denied", "You cannot manage organization data."));
+            ? true
+            : Error.Forbidden("permission_denied", "You cannot manage organization data.");
     }
 }
 

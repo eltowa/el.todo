@@ -9,5 +9,7 @@ public interface ICurrentUser
     string TimeZoneId { get; }
     string Locale { get; }
     IReadOnlyList<string> GlobalRoles { get; }
+    IReadOnlyList<string> Permissions { get; }
+    bool HasPermission(string permission);
     bool HasMfa { get; }
 }

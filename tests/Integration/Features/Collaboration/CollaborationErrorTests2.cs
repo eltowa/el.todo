@@ -38,10 +38,10 @@ public sealed class CollaborationErrorTests2(PostgresApiFixture fixture) : TodoT
         await SeedMembershipAsync(workspaceId, memberId, "Member");
         string memberToken = await IssueAntiforgeryTokenAsync(member);
 
-        HttpStatusCode editStatus = (await PatchJsonAsync($"/api/v1/todos/{todoId}/comments/{commentId}", memberToken, new { body = "hijack" })).StatusCode;
-        Assert.True(editStatus is HttpStatusCode.Forbidden or HttpStatusCode.BadRequest or HttpStatusCode.NotFound);
-        HttpStatusCode deleteStatus = (await DeleteAsync($"/api/v1/todos/{todoId}/comments/{commentId}", memberToken)).StatusCode;
-        Assert.True(deleteStatus is HttpStatusCode.Forbidden or HttpStatusCode.BadRequest or HttpStatusCode.NotFound);
+        HttpStatusCode editStatus = (await PatchJsonAsync($"/api/v1/todos/{todoId}/comments/{commentId}", memberToken, new { body = "hijack" }, member)).StatusCode;
+        Assert.True(editStatus is HttpStatusCode.Forbidden or HttpStatusCode.NotFound);
+        HttpStatusCode deleteStatus = (await DeleteAsync($"/api/v1/todos/{todoId}/comments/{commentId}", memberToken, member)).StatusCode;
+        Assert.True(deleteStatus is HttpStatusCode.Forbidden or HttpStatusCode.NotFound);
 
         // The author can delete.
         Assert.Equal(HttpStatusCode.NoContent, (await DeleteAsync($"/api/v1/todos/{todoId}/comments/{commentId}", ownerToken)).StatusCode);
@@ -112,19 +112,26 @@ public sealed class CollaborationErrorTests2(PostgresApiFixture fixture) : TodoT
         return await Client.SendAsync(request);
     }
 
-    private async Task<HttpResponseMessage> PatchJsonAsync(string path, string token, object body)
+    private async Task<HttpResponseMessage> PatchJsonAsync(
+        string path,
+        string token,
+        object body,
+        HttpClient? client = null)
     {
         var request = new HttpRequestMessage(HttpMethod.Patch, path);
         request.Headers.Add("X-XSRF-TOKEN", token);
         request.Content = JsonContent.Create(body);
-        return await Client.SendAsync(request);
+        return await (client ?? Client).SendAsync(request);
     }
 
-    private async Task<HttpResponseMessage> DeleteAsync(string path, string token)
+    private async Task<HttpResponseMessage> DeleteAsync(
+        string path,
+        string token,
+        HttpClient? client = null)
     {
         var request = new HttpRequestMessage(HttpMethod.Delete, path);
         request.Headers.Add("X-XSRF-TOKEN", token);
-        return await Client.SendAsync(request);
+        return await (client ?? Client).SendAsync(request);
     }
 
     private async Task<HttpClient> RegisterLoginClientAsync(string email)

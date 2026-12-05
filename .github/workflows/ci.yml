@@ -54,7 +54,5 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
-      - name: Scan .NET packages
-        run: dotnet list el.todo.slnx package --vulnerable --include-transitive
-      - name: Scan frontend packages
-        run: npm audit --prefix web --audit-level=high
+      - name: Scan dependencies
+        run: just audit dependencies

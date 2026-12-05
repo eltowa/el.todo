@@ -10,11 +10,11 @@ api:
     set -euo pipefail
     ROOT="$(pwd)"
     mkdir -p "$ROOT/coverage"
-    dotnet test tests/Unit/Unit.csproj \
+    dotnet test --project tests/Unit/Unit.csproj \
       --coverage --coverage-output-format cobertura \
       --coverage-output "$ROOT/coverage/unit.cobertura.xml"
     DOCKER_HOST="${DOCKER_HOST:-unix:///run/user/$(id -u)/podman/podman.sock}" \
-      dotnet test tests/Integration/Integration.csproj \
+      dotnet test --project tests/Integration/Integration.csproj \
       --coverage --coverage-output-format cobertura \
       --coverage-output "$ROOT/coverage/integration.cobertura.xml"
     python3 scripts/coverage.py \
@@ -78,7 +78,7 @@ e2e:
       sleep 2
     done
 
-    dotnet test tests/E2E/E2E.csproj
+    dotnet test --project tests/E2E/E2E.csproj
 
     echo "Stopping the covered app host to flush the report..."
     cleanup

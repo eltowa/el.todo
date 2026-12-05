@@ -48,8 +48,14 @@ public sealed class IdentityTodosTests(AppHostFixture fixture)
             DataObject = new { email, password, persistent = false },
         });
         await AssertStatusAsync(login, HttpStatusCode.OK);
+        using JsonDocument loginBody = JsonDocument.Parse(await login.TextAsync());
+        string accessToken = loginBody.RootElement.GetProperty("accessToken").GetString()!;
+        Assert.False(string.IsNullOrWhiteSpace(accessToken));
 
-        IAPIResponse currentUser = await request.GetAsync("/api/v1/me");
+        IAPIResponse currentUser = await request.GetAsync("/api/v1/me", new APIRequestContextOptions
+        {
+            Headers = AuthHeaders(accessToken),
+        });
         await AssertStatusAsync(currentUser, HttpStatusCode.OK);
         using JsonDocument me = JsonDocument.Parse(await currentUser.TextAsync());
         Assert.Equal(email, me.RootElement.GetProperty("email").GetString());
@@ -57,15 +63,9 @@ public sealed class IdentityTodosTests(AppHostFixture fixture)
         Assert.True(me.RootElement.GetProperty("emailConfirmed").GetBoolean());
         Assert.Equal("Active", me.RootElement.GetProperty("status").GetString());
 
-        IAPIResponse antiforgery = await request.GetAsync("/api/v1/auth/antiforgery");
-        await AssertStatusAsync(antiforgery, HttpStatusCode.OK);
-        using JsonDocument antiforgeryBody = JsonDocument.Parse(await antiforgery.TextAsync());
-        string token = antiforgeryBody.RootElement.GetProperty("token").GetString()!;
-        Assert.False(string.IsNullOrWhiteSpace(token));
-
         IAPIResponse create = await request.PostAsync("/api/v1/todos", new APIRequestContextOptions
         {
-            Headers = await MutationHeadersAsync(request, token),
+            Headers = AuthHeaders(accessToken),
             DataObject = new { title = "First title", description = "Created by E2E", priority = "High" },
         });
         await AssertStatusAsync(create, HttpStatusCode.Created);
@@ -75,7 +75,7 @@ public sealed class IdentityTodosTests(AppHostFixture fixture)
 
         IAPIResponse update = await request.PatchAsync($"/api/v1/todos/{todo.Id}", new APIRequestContextOptions
         {
-            Headers = await MutationHeadersAsync(request, token, todo.Version),
+            Headers = AuthHeaders(accessToken, todo.Version),
             DataObject = new { title = "Updated title" },
         });
         await AssertStatusAsync(update, HttpStatusCode.OK);
@@ -84,27 +84,27 @@ public sealed class IdentityTodosTests(AppHostFixture fixture)
 
         IAPIResponse complete = await request.PostAsync($"/api/v1/todos/{todo.Id}/complete", new APIRequestContextOptions
         {
-            Headers = await MutationHeadersAsync(request, token),
+            Headers = AuthHeaders(accessToken),
         });
         await AssertStatusAsync(complete, HttpStatusCode.OK);
         Assert.Equal("Completed", StatusOf(await complete.TextAsync()));
 
         IAPIResponse reopen = await request.PostAsync($"/api/v1/todos/{todo.Id}/reopen", new APIRequestContextOptions
         {
-            Headers = await MutationHeadersAsync(request, token),
+            Headers = AuthHeaders(accessToken),
         });
         await AssertStatusAsync(reopen, HttpStatusCode.OK);
         Assert.Equal("Pending", StatusOf(await reopen.TextAsync()));
 
         IAPIResponse remove = await request.DeleteAsync($"/api/v1/todos/{todo.Id}", new APIRequestContextOptions
         {
-            Headers = await MutationHeadersAsync(request, token),
+            Headers = AuthHeaders(accessToken),
         });
         await AssertStatusAsync(remove, HttpStatusCode.NoContent);
 
         IAPIResponse restore = await request.PostAsync($"/api/v1/todos/{todo.Id}/restore", new APIRequestContextOptions
         {
-            Headers = await MutationHeadersAsync(request, token),
+            Headers = AuthHeaders(accessToken),
         });
         await AssertStatusAsync(restore, HttpStatusCode.OK);
         using JsonDocument restored = JsonDocument.Parse(await restore.TextAsync());
@@ -112,16 +112,11 @@ public sealed class IdentityTodosTests(AppHostFixture fixture)
         Assert.Equal("Pending", restored.RootElement.GetProperty("status").GetString());
     }
 
-    private static async Task<Dictionary<string, string>> MutationHeadersAsync(
-        IAPIRequestContext request,
-        string antiforgeryToken,
-        int? ifMatchVersion = null)
+    private static Dictionary<string, string> AuthHeaders(string accessToken, int? ifMatchVersion = null)
     {
-        IReadOnlyList<BrowserContextCookiesResult> cookies = await request.CookiesAsync();
         var headers = new Dictionary<string, string>
         {
-            ["Cookie"] = string.Join("; ", cookies.Select(cookie => $"{cookie.Name}={cookie.Value}")),
-            ["X-XSRF-TOKEN"] = antiforgeryToken,
+            ["Authorization"] = $"Bearer {accessToken}",
         };
         if (ifMatchVersion is int version)
         {

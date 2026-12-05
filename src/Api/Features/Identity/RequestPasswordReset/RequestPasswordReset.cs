@@ -48,7 +48,7 @@ public static class RequestPasswordReset
             {
                 http.Response.Headers.RetryAfter = limiter.RetryAfterSeconds(ip, request.Email, "forgot-password").ToString();
                 var error = Error.Custom(429, "rate_limited", "Too many requests.");
-                return (error);
+                return error;
             }
             string email = request.Email.Trim().ToLowerInvariant();
             TodoIdentityUser? user = await users.FindByEmailAsync(email);
@@ -59,7 +59,7 @@ public static class RequestPasswordReset
                 await db.SaveChangesAsync();
                 await emailSender.SendPasswordResetAsync(email, token);
             }
-            return (true);
+            return true;
         }
     }
 }

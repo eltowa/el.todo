@@ -31,6 +31,7 @@ public static class AssignTodo
                 Request request,
                 AppDbContext db,
                 ITodoAccess access,
+                IWorkspaceAccess workspaceAccess,
                 ICurrentUser current,
                 IActivityWriter activity,
                 INotificationWriter notify,
@@ -50,7 +51,7 @@ public static class AssignTodo
                 if (todo.WorkspaceId is null)
                     return Results.Json(Error.Validation("personal_todo_not_assignable", "Personal todos cannot be assigned.").ToProblemDetails(http), statusCode: 400);
                 Membership? membership = accessResult.Membership;
-                if (membership is null || !RolePermissions.Has(membership.Role, WorkspacePermission.TodoAssign))
+                if (membership is null || !workspaceAccess.Has(membership, WorkspacePermission.TodoAssign))
                     return Results.Json(Error.Forbidden("permission_denied", "You cannot assign todos.").ToProblemDetails(http), statusCode: 403);
                 if (membership.WorkspaceStatus == WorkspaceStatus.Archived)
                     return Results.Json(Error.Conflict("workspace_archived", "The workspace is archived.").ToProblemDetails(http), statusCode: 409);
@@ -106,6 +107,7 @@ public static class RemoveAssignee
                 Guid userId,
                 AppDbContext db,
                 ITodoAccess access,
+                IWorkspaceAccess workspaceAccess,
                 ICurrentUser current,
                 IActivityWriter activity,
                 INotificationWriter notify,
@@ -123,7 +125,7 @@ public static class RemoveAssignee
                 TodoAccessResult accessResult = await access.GetAsync(todo, actorId, cancellationToken);
                 if (accessResult.View != AccessDecision.Allowed) return Results.NotFound();
                 Membership? membership = accessResult.Membership;
-                if (todo.WorkspaceId is null || membership is null || !RolePermissions.Has(membership.Role, WorkspacePermission.TodoAssign))
+                if (todo.WorkspaceId is null || membership is null || !workspaceAccess.Has(membership, WorkspacePermission.TodoAssign))
                     return Results.Json(Error.Forbidden("permission_denied", "You cannot unassign todos.").ToProblemDetails(http), statusCode: 403);
 
                 TodoAssignee? assignee = await db.TodoAssignees.FirstOrDefaultAsync(

@@ -54,7 +54,7 @@ public static class RestoreTodo
         public async Task<ErrorOr<Response>> Handle(Guid id, CancellationToken cancellationToken)
         {
             if (currentUser.UserId is not Guid userId)
-                return (Error.Unauthorized("unauthenticated", "Authentication is required."));
+                return Error.Unauthorized("unauthenticated", "Authentication is required.");
 
             TodoItem? todo = await db.TodoItems.IgnoreQueryFilters()
                 .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
@@ -65,7 +65,7 @@ public static class RestoreTodo
             if (accessResult.Delete != AccessDecision.Allowed)
                 return Hidden();
             if (todo.DeletedAt is null)
-                return (Error.Conflict("restore_not_deleted", "The todo is not deleted."));
+                return Error.Conflict("restore_not_deleted", "The todo is not deleted.");
 
             try
             {
@@ -73,19 +73,19 @@ public static class RestoreTodo
                 activityWriter.Add(todo.Id, todo.WorkspaceId, userId, ActivityType.TodoRestored);
                 await reminderScheduler.ReinstateForTodoAsync(todo.Id, cancellationToken);
                 await db.SaveChangesAsync(cancellationToken);
-                return (new Response(todo.Id, todo.Status, todo.DeletedAt, todo.UpdatedAt, todo.Version));
+                return new Response(todo.Id, todo.Status, todo.DeletedAt, todo.UpdatedAt, todo.Version);
             }
             catch (DbUpdateConcurrencyException)
             {
-                return (Error.Conflict("concurrency_conflict", "The todo has changed."));
+                return Error.Conflict("concurrency_conflict", "The todo has changed.");
             }
             catch (InvalidOperationException ex) when (ex.Message == "retention_expired")
             {
-                return (Error.Custom(410, "retention_expired", "The todo retention period has expired."));
+                return Error.Custom(410, "retention_expired", "The todo retention period has expired.");
             }
         }
 
         private static ErrorOr<Response> Hidden() =>
-            (Error.NotFound("not_found", "The requested todo was not found."));
+            Error.NotFound("not_found", "The requested todo was not found.");
     }
 }

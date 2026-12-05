@@ -27,6 +27,7 @@ public sealed class AppDbContext : IdentityDbContext<TodoIdentityUser, IdentityR
     public DbSet<WorkspaceMember> WorkspaceMembers => Set<WorkspaceMember>();
     public DbSet<WorkspaceCustomRole> WorkspaceCustomRoles => Set<WorkspaceCustomRole>();
     public DbSet<WorkspaceMemberGrant> WorkspaceMemberGrants => Set<WorkspaceMemberGrant>();
+    public DbSet<PermissionDefinition> PermissionDefinitions => Set<PermissionDefinition>();
     public DbSet<WorkspaceInvitation> WorkspaceInvitations => Set<WorkspaceInvitation>();
     public DbSet<WorkspaceAuditEvent> WorkspaceAuditEvents => Set<WorkspaceAuditEvent>();
     public DbSet<Category> Categories => Set<Category>();
@@ -80,6 +81,7 @@ public sealed class AppDbContext : IdentityDbContext<TodoIdentityUser, IdentityR
         builder.ApplyConfiguration(new WorkspaceMemberConfiguration());
         builder.ApplyConfiguration(new WorkspaceCustomRoleConfiguration());
         builder.ApplyConfiguration(new WorkspaceMemberGrantConfiguration());
+        builder.ApplyConfiguration(new PermissionDefinitionConfiguration());
         builder.ApplyConfiguration(new WorkspaceInvitationConfiguration());
         builder.ApplyConfiguration(new WorkspaceAuditEventConfiguration());
         builder.ApplyConfiguration(new CategoryConfiguration());

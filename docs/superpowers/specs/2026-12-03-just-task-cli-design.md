@@ -134,6 +134,21 @@ The backend and web coverage gates were aligned to the common 80% lines /
 70% branches baseline, with web statements also at 80%. `tasks/coverage.just`
 passes `--line-threshold 80 --branch-threshold 70`, `scripts/coverage.py` defaults
 match, and `web/vite.config.ts` uses `lines: 80, branches: 70, statements: 80`.
+
+## Amendment 2026-12-04: OWASP hardening and Vitest 5
+
+The API now has a dedicated `SecurityHeadersMiddleware`, a
+`GlobalExceptionHandler` that returns generic problem details, hardened
+`__Host-` antiforgery cookies, Kestrel request limits and a suppressed `Server`
+header. nginx adds the SPA security headers and HSTS. `just audit dependencies`
+scans .NET and npm packages; the CI dependency job runs the same recipe.
+Details are in `docs/security/owasp-checklist.md`.
+
+The npm audit advisories required upgrading Vitest to 5.1.2 and `vue-tsc` to 3.
+Vitest 5's AST-accurate V8 remapping counts Vue-generated template lines, which
+the legacy remapper omitted. The web thresholds in `web/vite.config.ts` were
+therefore rebased to the accurate metric (`55` lines/branches/statements); the
+backend gate remains `80/70`.
 The reports are also written to absolute paths so the backend gate reads the files
 Microsoft.Testing.Platform emits under `TestResults/coverage/`.
 
@@ -184,3 +199,19 @@ identity email, external providers) and `PipelineExtensions` (pipeline,
 the slices as `Features/<Area>/<Area>FeatureExtensions.cs` (Identity, Todos,
 Notifications, Scheduling, Platform). The architecture tests still enforce that
 `Common`, `Domain`, `Services` and `Infrastructure` never depend on `Features`.
+
+## Amendment 2026-12-04: VSTest to Microsoft.Testing.Platform
+
+The .NET test projects now run on Microsoft.Testing.Platform (MTP) instead of
+VSTest, following the Microsoft migration guide. `global.json` sets
+`"test": { "runner": "Microsoft.Testing.Platform" }`, and
+`tests/Directory.Build.props` adds `OutputType=Exe` plus
+`UseMicrosoftTestingPlatformRunner=true` for xunit.v3. The
+`Microsoft.NET.Test.Sdk` and `xunit.runner.visualstudio` references were removed
+from every test project and from `Directory.Packages.props`.
+
+`tasks/test.just` and `tasks/coverage.just` use the native `dotnet test --project`
+form. Coverage is produced by `Microsoft.Testing.Extensions.CodeCoverage` with
+`--coverage --coverage-output-format cobertura`; `dotnet-coverage` still wraps the
+AppHost process for the Playwright E2E gate. xunit.v3 trait filters
+(`--filter-trait Category=Security`) replace the VSTest `--filter` syntax.

@@ -22,7 +22,8 @@ internal static class AccessControlSupport
         error = null;
         foreach (string name in names ?? [])
         {
-            if (!Enum.TryParse(name, ignoreCase: false, out WorkspacePermission permission))
+            if (!Enum.TryParse(name, ignoreCase: false, out WorkspacePermission permission)
+                || !Enum.IsDefined(permission))
             {
                 error = Error.Validation("role_permission_invalid", $"Unknown permission '{name}'.");
                 return false;

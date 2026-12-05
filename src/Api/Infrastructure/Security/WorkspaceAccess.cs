@@ -71,7 +71,8 @@ public sealed class WorkspaceAccess(AppDbContext db) : IWorkspaceAccess
         var permissions = new List<WorkspacePermission>(names.Count);
         foreach (string name in names)
         {
-            if (Enum.TryParse(name, ignoreCase: false, out WorkspacePermission permission))
+            if (Enum.TryParse(name, ignoreCase: false, out WorkspacePermission permission)
+                && Enum.IsDefined(permission))
             {
                 permissions.Add(permission);
             }

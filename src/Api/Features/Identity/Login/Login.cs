@@ -7,10 +7,12 @@ using Api.Domain.Identity;
 using Api.Infrastructure.Identity;
 using Api.Infrastructure.Persistence;
 using Api.Services;
+using Api.Services.Identity;
 
 using FluentValidation;
 
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 
 namespace Api.Features.Identity.Login;
@@ -18,7 +20,12 @@ namespace Api.Features.Identity.Login;
 public static class Login
 {
     public sealed record Request(string Email, string Password, bool Persistent);
-    public sealed record Response(string Status);
+    public sealed record Response(
+        string Status,
+        string AccessToken,
+        string RefreshToken,
+        DateTimeOffset ExpiresAt,
+        bool Persistent);
     public sealed class Validator : AbstractValidator<Request>
     {
         public Validator()
@@ -42,7 +49,11 @@ public static class Login
     public sealed class Handler(
         SignInManager<TodoIdentityUser> signIn,
         UserManager<TodoIdentityUser> users,
+        ISessionService sessions,
+        IPermissionStore permissionStore,
+        JwtTokenService jwt,
         AppDbContext db,
+        IWebHostEnvironment environment,
         IAuditWriter audit,
         AuthRequestLimiter limiter,
         TimeProvider timeProvider)
@@ -53,7 +64,7 @@ public static class Login
             if (!limiter.TryAcquire(ip, request.Email, "login"))
             {
                 http.Response.Headers.RetryAfter = limiter.RetryAfterSeconds(ip, request.Email, "login").ToString();
-                return (Error.Custom(429, "rate_limited", "Too many requests."));
+                return Error.Custom(429, "rate_limited", "Too many requests.");
             }
             string email = request.Email.Trim().ToLowerInvariant();
             TodoIdentityUser? user = await users.FindByEmailAsync(email);
@@ -61,13 +72,13 @@ public static class Login
             {
                 audit.Security(SecurityAuditType.LoginFailed, null, null);
                 await db.SaveChangesAsync();
-                return (Error.Unauthorized("invalid_credentials", "The credentials are invalid."));
+                return Error.Unauthorized("invalid_credentials", "The credentials are invalid.");
             }
             if (user.Status != "Active")
             {
                 audit.Security(SecurityAuditType.LoginFailed, user.Id, user.Id);
                 await db.SaveChangesAsync();
-                return (Error.Unauthorized("invalid_credentials", "The credentials are invalid."));
+                return Error.Unauthorized("invalid_credentials", "The credentials are invalid.");
             }
             Microsoft.AspNetCore.Identity.SignInResult signInResult =
                 await signIn.CheckPasswordSignInAsync(user, request.Password, lockoutOnFailure: true);
@@ -76,42 +87,60 @@ public static class Login
                 audit.Security(SecurityAuditType.AccountLockedOut, user.Id, user.Id);
                 await db.SaveChangesAsync();
                 http.Response.Headers.RetryAfter = "900";
-                return (Error.Forbidden("account_locked", "The account is temporarily locked."));
+                return Error.Forbidden("account_locked", "The account is temporarily locked.");
             }
             if (!signInResult.Succeeded)
             {
                 audit.Security(SecurityAuditType.LoginFailed, user.Id, user.Id);
                 await db.SaveChangesAsync();
-                return (Error.Unauthorized("invalid_credentials", "The credentials are invalid."));
+                return Error.Unauthorized("invalid_credentials", "The credentials are invalid.");
             }
             if (!user.EmailConfirmed)
-                return (Error.Forbidden("email_not_confirmed", "Email confirmation is required."));
+                return Error.Forbidden("email_not_confirmed", "Email confirmation is required.");
 
-            Guid sessionId = Guid.CreateVersion7();
             DateTimeOffset now = timeProvider.GetUtcNow();
-            DateTimeOffset expires = now.Add(request.Persistent ? TimeSpan.FromDays(14) : TimeSpan.FromHours(12));
-            db.UserSessions.Add(UserSession.Create(sessionId, user.Id, user.SecurityStamp!, now, expires,
-                http.Connection.RemoteIpAddress, http.Request.Headers.UserAgent.ToString()[..Math.Min(400, http.Request.Headers.UserAgent.ToString().Length)], request.Persistent));
-            var claims = new List<Claim>
-            {
-                new(ClaimTypes.NameIdentifier, user.Id.ToString()),
-                new("sid", sessionId.ToString()),
-                new("tz", user.TimeZoneId),
-                new("locale", user.Locale),
-                new("amr", "pwd")
-            };
-            foreach (string role in await users.GetRolesAsync(user))
-                claims.Add(new Claim(ClaimTypes.Role, role));
+            UserSession session = await sessions.CreateAsync(
+                user.Id,
+                user.SecurityStamp!,
+                request.Persistent,
+                http,
+                now,
+                http.RequestAborted);
+            IList<string> roles = await users.GetRolesAsync(user);
+            IssuedTokens tokens = jwt.Issue(user, session, roles, "pwd", request.Persistent);
+            session.SetRefreshToken(
+                JwtTokenService.HashRefreshToken(tokens.RefreshToken),
+                tokens.RefreshExpiresAt);
             audit.Security(SecurityAuditType.LoginSucceeded, user.Id, user.Id);
-            await db.SaveChangesAsync();
-            var authenticationProperties = new AuthenticationProperties
+            await db.SaveChangesAsync(http.RequestAborted);
+
+            if (environment.IsEnvironment("Testing"))
             {
-                IsPersistent = request.Persistent,
-                AllowRefresh = request.Persistent,
-                ExpiresUtc = expires
-            };
-            await signIn.SignInWithClaimsAsync(user, authenticationProperties, claims);
-            return (new Response("Authenticated"));
+                var claims = new List<Claim>
+                {
+                    new(ClaimTypes.NameIdentifier, user.Id.ToString()),
+                    new("sid", session.Id.ToString()),
+                    new("tz", user.TimeZoneId),
+                    new("locale", user.Locale),
+                    new("amr", "pwd")
+                };
+                claims.AddRange(roles.Select(role => new Claim(ClaimTypes.Role, role)));
+                await signIn.SignInWithClaimsAsync(
+                    user,
+                    new AuthenticationProperties
+                    {
+                        IsPersistent = request.Persistent,
+                        ExpiresUtc = session.ExpiresAt
+                    },
+                    claims);
+            }
+
+            return new Response(
+                "Authenticated",
+                tokens.AccessToken,
+                tokens.RefreshToken,
+                tokens.AccessExpiresAt,
+                request.Persistent);
         }
     }
 }

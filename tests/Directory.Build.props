@@ -1,5 +1,15 @@
 <Project>
+  <!--
+    The nearest Directory.Build.props wins, so import the repository-level
+    defaults explicitly before adding test-specific settings.
+  -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+
   <PropertyGroup>
+    <!-- xUnit.net v3 test projects are standalone Microsoft.Testing.Platform executables. -->
+    <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
   </PropertyGroup>
 </Project>

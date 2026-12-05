@@ -21,6 +21,7 @@ public static class AdminUsers
 {
     public static void MapAdmin(this IEndpointRouteBuilder app)
     {
+        app.MapPermissions();
         app.MapGet("/api/v1/admin/users", SearchAsync).RequireAuthorization();
         app.MapGet("/api/v1/admin/users/{id:guid}", DetailsAsync).RequireAuthorization();
         app.MapPost("/api/v1/admin/users/{id:guid}/disable", DisableAsync).RequireAuthorization();

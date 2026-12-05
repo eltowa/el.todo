@@ -13,6 +13,7 @@ Content-Type: application/json
 }
 
 ### Login after confirming the email address
+# @name login
 POST {{Api_HostAddress}}/api/v1/auth/login
 Content-Type: application/json
 
@@ -25,16 +26,20 @@ Content-Type: application/json
 ### Current user
 GET {{Api_HostAddress}}/api/v1/me
 Accept: application/json
+Authorization: Bearer {{login.response.body.accessToken}}
 
-### Get the antiforgery token and cookie before authenticated mutations
-# @name antiforgery
-GET {{Api_HostAddress}}/api/v1/auth/antiforgery
-Accept: application/json
+### Rotate the refresh token
+POST {{Api_HostAddress}}/api/v1/auth/refresh
+Content-Type: application/json
 
-### Create a todo using the token and cookie returned above
+{
+  "refreshToken": "{{login.response.body.refreshToken}}"
+}
+
+### Create a todo with the access token
 POST {{Api_HostAddress}}/api/v1/todos
 Content-Type: application/json
-X-XSRF-TOKEN: {{antiforgery.response.body.token}}
+Authorization: Bearer {{login.response.body.accessToken}}
 
 {
   "title": "First todo",

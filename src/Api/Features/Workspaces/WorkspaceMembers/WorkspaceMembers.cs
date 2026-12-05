@@ -87,7 +87,9 @@ public static class ChangeMemberRole
                 if (!access.Has(membership, WorkspacePermission.MembersManage))
                     return Results.Json(Error.Forbidden("permission_denied", "You cannot manage members.").ToProblemDetails(http), statusCode: 403);
 
-                if (!Enum.TryParse<WorkspaceRole>(request.Role, true, out WorkspaceRole role) || role == WorkspaceRole.Owner)
+                if (!Enum.TryParse<WorkspaceRole>(request.Role, true, out WorkspaceRole role)
+                    || !Enum.IsDefined(role)
+                    || role == WorkspaceRole.Owner)
                     return Results.Json(Error.Validation("invalid_role", "The role is invalid.").ToProblemDetails(http), statusCode: 400);
 
                 WorkspaceMember? target = await db.WorkspaceMembers.FirstOrDefaultAsync(

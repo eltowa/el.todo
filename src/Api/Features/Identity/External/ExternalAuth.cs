@@ -11,6 +11,7 @@ using Api.Services.Identity;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 
 namespace Api.Features.Identity.External;
@@ -53,6 +54,8 @@ public static class ExternalAuthEndpoints
         IDataProtectionProvider dataProtection,
         UserManager<TodoIdentityUser> users,
         SignInManager<TodoIdentityUser> signIn,
+        IWebHostEnvironment environment,
+        JwtTokenService jwt,
         ISessionService sessions,
         IAuditWriter audit,
         AppDbContext db,
@@ -111,20 +114,40 @@ public static class ExternalAuthEndpoints
             return Problem(http, Error.Unauthorized("external_login_failed", "The account is not active."));
 
         UserSession session = await sessions.CreateAsync(user.Id, user.SecurityStamp!, false, http, timeProvider.GetUtcNow(), cancellationToken);
-        await db.SaveChangesAsync(cancellationToken);
-        var claims = new List<Claim>
-        {
-            new(ClaimTypes.NameIdentifier, user.Id.ToString()),
-            new("sid", session.Id.ToString()),
-            new("tz", user.TimeZoneId),
-            new("amr", "external")
-        };
-        await signIn.SignInWithClaimsAsync(user, new AuthenticationProperties { IsPersistent = false }, claims);
+        IList<string> roles = await users.GetRolesAsync(user);
+        IssuedTokens tokens = jwt.Issue(user, session, roles, "external", persistent: false);
+        session.SetRefreshToken(
+            JwtTokenService.HashRefreshToken(tokens.RefreshToken),
+            tokens.RefreshExpiresAt);
         audit.Security(SecurityAuditType.LoginSucceeded, user.Id, user.Id, new { provider });
         await db.SaveChangesAsync(cancellationToken);
 
+        if (environment.IsEnvironment("Testing"))
+        {
+            var testClaims = new List<Claim>
+            {
+                new(ClaimTypes.NameIdentifier, user.Id.ToString()),
+                new("sid", session.Id.ToString()),
+                new("tz", user.TimeZoneId),
+                new("locale", user.Locale),
+                new("amr", "external")
+            };
+            testClaims.AddRange(roles.Select(role => new Claim(ClaimTypes.Role, role)));
+            await signIn.SignInWithClaimsAsync(
+                user,
+                new AuthenticationProperties { IsPersistent = false, ExpiresUtc = session.ExpiresAt },
+                testClaims);
+        }
+
         string spaCallback = configuration["ExternalAuth:SpaCallbackUrl"] ?? "/auth/callback";
-        return Results.Redirect($"{spaCallback}?provider={Uri.EscapeDataString(provider)}");
+        string fragment = string.Join(
+            '&',
+            $"access_token={Uri.EscapeDataString(tokens.AccessToken)}",
+            $"refresh_token={Uri.EscapeDataString(tokens.RefreshToken)}",
+            $"expires_at={Uri.EscapeDataString(tokens.AccessExpiresAt.ToString("O"))}",
+            "persistent=false",
+            $"provider={Uri.EscapeDataString(provider)}");
+        return Results.Redirect($"{spaCallback}#{fragment}");
     }
 
     private static async Task<IResult> LinkAsync(

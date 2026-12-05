@@ -25,6 +25,16 @@ services:
       timeout: 5s
       retries: 12
 
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
   # Local SMTP sink so registration and notification email does not need a host
   # mail server. The web UI is published on port 37408.
   papercut:
@@ -51,12 +61,15 @@ services:
       ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
       ConnectionStrings__todo-db: >-
         Host=postgres;Port=5432;Database=todo-db;Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres}
+      ConnectionStrings__redis: redis:6379
       ConnectionStrings__papercut: Endpoint=smtp://papercut:2525
     depends_on:
       postgres:
         condition: service_healthy
       migrator:
         condition: service_completed_successfully
+      redis:
+        condition: service_healthy
       papercut:
         condition: service_started
 

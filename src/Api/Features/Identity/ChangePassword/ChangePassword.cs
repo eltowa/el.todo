@@ -59,12 +59,12 @@ public static class ChangePassword
         public async Task<ErrorOr<bool>> Handle(Request request, ClaimsPrincipal principal)
         {
             string? id = principal.FindFirstValue(ClaimTypes.NameIdentifier);
-            if (!Guid.TryParse(id, out Guid userId)) return (Error.Unauthorized("unauthenticated", "Authentication is required."));
+            if (!Guid.TryParse(id, out Guid userId)) return Error.Unauthorized("unauthenticated", "Authentication is required.");
             TodoIdentityUser? user = await users.FindByIdAsync(userId.ToString());
-            if (user is null) return (Error.Unauthorized("unauthenticated", "Authentication is required."));
+            if (user is null) return Error.Unauthorized("unauthenticated", "Authentication is required.");
             IdentityResult changed = await users.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword);
             if (!changed.Succeeded)
-                return (Error.Validation("invalid_current_password", "The current password is invalid."));
+                return Error.Validation("invalid_current_password", "The current password is invalid.");
             string? sid = principal.FindFirstValue("sid");
             var sessions = await db.UserSessions.Where(x => x.UserId == userId && x.RevokedAt == null).ToListAsync();
             foreach (UserSession session in sessions)
@@ -78,7 +78,7 @@ public static class ChangePassword
             }
             audit.Security(SecurityAuditType.PasswordChanged, userId, userId);
             await db.SaveChangesAsync();
-            return (true);
+            return true;
         }
     }
 }

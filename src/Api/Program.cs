@@ -14,6 +14,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults();
 builder.AddApiConfiguration();
 builder.AddPersistence();
+builder.AddPermissionCatalogue();
 builder.AddApiSecurity();
 builder.AddApiIdentity();
 builder.AddIdentityFeature();

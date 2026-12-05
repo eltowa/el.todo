@@ -54,7 +54,7 @@ public static class GetTodo
         public async Task<ErrorOr<Response>> Handle(Guid id, CancellationToken cancellationToken)
         {
             if (currentUser.UserId is not Guid userId)
-                return (Error.Unauthorized("unauthenticated", "Authentication is required."));
+                return Error.Unauthorized("unauthenticated", "Authentication is required.");
 
             TodoItem? todo = await db.TodoItems.AsNoTracking()
                 .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
@@ -65,14 +65,14 @@ public static class GetTodo
             if (accessResult.View != AccessDecision.Allowed)
                 return Hidden();
 
-            return (new Response(
+            return new Response(
                 todo.Id, todo.Title, todo.Description, todo.Priority, todo.Status,
                 todo.DueAt, todo.WorkspaceId, todo.CategoryId,
                 todo.ProjectId, todo.MilestoneId, todo.CycleId, todo.Estimate,
-                todo.ArchivedAt, todo.CreatedAt, todo.UpdatedAt, todo.Version));
+                todo.ArchivedAt, todo.CreatedAt, todo.UpdatedAt, todo.Version);
         }
 
         private static ErrorOr<Response> Hidden() =>
-            (Error.NotFound("not_found", "The requested todo was not found."));
+            Error.NotFound("not_found", "The requested todo was not found.");
     }
 }
